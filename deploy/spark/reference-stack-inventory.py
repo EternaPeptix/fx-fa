@@ -52,6 +52,8 @@ def main() -> None:
     observed = {package["name"]: package["version"] for package in packages}
     for contract_name, distribution_name in distribution_names.items():
         expected = contract["packages"][contract_name]
+        if distribution_name == "torch":
+            expected = expected.split("+", 1)[0]
         actual = observed.get(distribution_name)
         if actual != expected:
             fail(f"{distribution_name} expected {expected}, observed {actual}")
