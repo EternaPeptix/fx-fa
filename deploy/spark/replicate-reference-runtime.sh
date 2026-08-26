@@ -52,15 +52,15 @@ source_inventory="$({
     --contract "${contract}"
 })"
 
-rsync \
-  --archive \
-  --human-readable \
-  --info=stats2 \
-  --exclude='__pycache__/' \
+tar \
+  --create \
+  --file=- \
+  --directory="${source_site}" \
+  --exclude='*/__pycache__' \
   --exclude='*.pyc' \
-  -e "ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new" \
-  "${source_site}/" \
-  "${remote}:${temporary}/"
+  . \
+  | ssh "${ssh_options[@]}" "${remote}" \
+      tar --extract --file=- --directory="${temporary}" --no-same-owner
 
 target_inventory="$(
   ssh "${ssh_options[@]}" "${remote}" \

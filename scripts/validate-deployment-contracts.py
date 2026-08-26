@@ -174,7 +174,7 @@ require_text(
         "mktemp -d",
         "reference-stack-inventory.py",
         "runtime-preflight.py",
-        "--archive",
+        "--no-same-owner",
     ],
 )
 require_text(
