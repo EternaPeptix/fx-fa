@@ -175,6 +175,7 @@ require_text(
         "reference-stack-inventory.py",
         "runtime-preflight.py",
         "--no-same-owner",
+        "RekeyLimit=16G",
     ],
 )
 require_text(

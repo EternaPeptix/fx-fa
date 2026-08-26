@@ -28,6 +28,7 @@ fi
 ssh_options=(
   -o BatchMode=yes
   -o ConnectTimeout=10
+  -o RekeyLimit=16G
   -o StrictHostKeyChecking=accept-new
 )
 remote="${target_user}@${target}"
