@@ -119,17 +119,19 @@ def tool_payload(model: str, messages: list[dict], seed: int) -> dict:
     }
 
 
-def parsed_call(response: dict, expected_payload: str) -> dict:
+def parsed_call(
+    response: dict, expected_payload: str, label: str = "completion"
+) -> dict:
     choices = response.get("choices") or []
     if len(choices) != 1:
-        fail(f"expected one completion choice, observed {len(choices)}")
+        fail(f"{label}: expected one completion choice, observed {len(choices)}")
     message = choices[0].get("message") or {}
     calls = message.get("tool_calls") or []
     if len(calls) != 1:
         content = message.get("content")
         content_bytes = content.encode("utf-8") if isinstance(content, str) else b""
         fail(
-            f"expected one parsed tool call, observed {len(calls)}; "
+            f"{label}: expected one parsed tool call, observed {len(calls)}; "
             f"finish_reason={choices[0].get('finish_reason')!r} "
             f"content_bytes={len(content_bytes)} "
             f"content_sha256={hashlib.sha256(content_bytes).hexdigest()}"
@@ -137,16 +139,16 @@ def parsed_call(response: dict, expected_payload: str) -> dict:
     call = calls[0]
     function = call.get("function") or {}
     if function.get("name") != TOOL_NAME:
-        fail(f"unexpected tool name: {function.get('name')!r}")
+        fail(f"{label}: unexpected tool name: {function.get('name')!r}")
     try:
         arguments = json.loads(function.get("arguments") or "{}")
     except json.JSONDecodeError as error:
-        fail(f"tool arguments are not JSON: {error}")
+        fail(f"{label}: tool arguments are not JSON: {error}")
     if arguments != {"payload": expected_payload}:
-        fail(f"tool arguments differ from the requested payload: {arguments!r}")
+        fail(f"{label}: tool arguments differ from the requested payload: {arguments!r}")
     call_id = call.get("id")
     if not isinstance(call_id, str) or not call_id:
-        fail("tool call has no id")
+        fail(f"{label}: tool call has no id")
     canonical = json.dumps(arguments, sort_keys=True, separators=(",", ":"))
     return {
         "id": call_id,
@@ -185,13 +187,15 @@ def final_payload(model: str, messages: list[dict], call: dict, result: dict, se
     }
 
 
-def final_content(response: dict, expected_digest: str) -> str:
+def final_content(
+    response: dict, expected_digest: str, label: str = "final completion"
+) -> str:
     choices = response.get("choices") or []
     if len(choices) != 1:
-        fail(f"expected one final completion choice, observed {len(choices)}")
+        fail(f"{label}: expected one final completion choice, observed {len(choices)}")
     content = choices[0].get("message", {}).get("content")
     if not isinstance(content, str) or content.strip() != expected_digest:
-        fail(f"final answer did not equal the exact tool digest: {content!r}")
+        fail(f"{label}: final answer did not equal the exact tool digest: {content!r}")
     return content.strip()
 
 
@@ -226,7 +230,7 @@ def run_baseline(
         tool_payload(model, messages, seed),
         timeout,
     )
-    call = parsed_call(tool_response, payload)
+    call = parsed_call(tool_response, payload, "baseline target tool call")
     tool_started = time.monotonic()
     result = execute_tool(payload, delay_ms)
     tool_seconds = time.monotonic() - tool_started
@@ -237,7 +241,7 @@ def run_baseline(
         timeout,
     )
     expected_digest = result["sha256"]
-    content = final_content(final_response, expected_digest)
+    content = final_content(final_response, expected_digest, "baseline target final")
     return {
         "seconds": time.monotonic() - started,
         "tool_call_seconds": tool_call_seconds,
@@ -282,12 +286,12 @@ def run_speculative(
         )
         shadow_response, shadow_seconds, shadow_hash = shadow_future.result()
         shadow_ready_offset = time.monotonic() - started
-        shadow_call = parsed_call(shadow_response, payload)
+        shadow_call = parsed_call(shadow_response, payload, "speculative shadow tool call")
         tool_future = executor.submit(execute_tool, payload, delay_ms)
 
         target_response, target_seconds, target_hash = target_future.result()
         target_ready_offset = time.monotonic() - started
-        target_call = parsed_call(target_response, payload)
+        target_call = parsed_call(target_response, payload, "speculative target tool call")
         speculative_hit = shadow_call["key"] == target_call["key"]
         if speculative_hit:
             result = tool_future.result()
@@ -303,7 +307,7 @@ def run_speculative(
         timeout,
     )
     expected_digest = result["sha256"]
-    content = final_content(final_response, expected_digest)
+    content = final_content(final_response, expected_digest, "speculative target final")
     return {
         "seconds": time.monotonic() - started,
         "target_tool_call_seconds": target_seconds,
