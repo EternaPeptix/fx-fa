@@ -37,6 +37,8 @@ spark = load_json("deploy/spark/reference-runtime.json")
 mac = load_json("deploy/mac/reference-runtime.json")
 pd_runtime = load_json("deploy/spark/pd-runtime.json")
 pd_topology = load_json("deploy/spark/pd-topology.json")
+mtp_training = load_json("training/apodex-native-mtp-v1.json")
+mtp_topology = load_json("deploy/training/native-mtp-topology-v1.json")
 for name, contract in (("spark", spark), ("mac", mac)):
     model = contract["model"]
     require(model["id"] == MODEL_ID, f"{name} model id drift")
@@ -102,6 +104,8 @@ mtp = spark["native_mtp_contract"]
 require_text(
     "deploy/spark/launch-native-mtp.sh",
     [
+        "preflight-materialized-native-mtp.py",
+        "APODEX_MTP_TRAINING_CONTRACT",
         "--speculative-algorithm NEXTN",
         f"--speculative-num-steps {mtp['num_steps']}",
         f"--speculative-eagle-topk {mtp['eagle_topk']}",
@@ -281,6 +285,79 @@ require_text(
         '"tool_delay_ms"',
     ],
 )
+require_text(
+    "deploy/training/prepare-native-mtp-data.py",
+    [
+        "secret_free=true",
+        "tokenize_with_assistant_mask",
+        "chat template rewrote an existing prefix",
+        "tokenized sequence crosses",
+        '"enable_thinking": False',
+    ],
+)
+require_text(
+    "deploy/training/train-native-mtp.py",
+    [
+        "APODEX_TRAINING_MAINTENANCE",
+        "production training requires exactly one process on each of the five Sparks",
+        "APODEX_LIVE_WORKERS_VERIFIED_STOPPED",
+        "validate_collective_receipt",
+        "target.requires_grad_(False)",
+        "production training requires qualified causal-conv1d and flash-linear-attention target kernels",
+        "input_ids[:, 1:-1]",
+        "target_hidden[:, :-2]",
+        "labels = input_ids[:, 2:]",
+        "trainable_parameters",
+    ],
+)
+require_text(
+    "deploy/training/launch-native-mtp-rank.py",
+    [
+        "APODEX_LIVE_WORKERS_VERIFIED_STOPPED",
+        "refusing maintenance launch",
+        "sanitized_environment",
+        "validate_collective_receipt",
+        "torch.distributed.run",
+        "--max-restarts=0",
+    ],
+)
+require_text(
+    "deploy/training/bench-native-mtp-collective.py",
+    [
+        "pass_functional_measured",
+        "required_message_bytes",
+        "dist.ReduceOp.MAX",
+        "algorithmic_bandwidth_gbps",
+        "bus_bandwidth_gbps",
+    ],
+)
+require_text(
+    "deploy/training/validate-native-mtp-overlay.py",
+    [
+        "candidate_validated_not_promoted",
+        "validate_overlay",
+        "tensor_schema_sha256",
+    ],
+)
+require_text(
+    "deploy/training/materialize-native-mtp.py",
+    [
+        "refusing to replace existing destination",
+        "checkpoint manifest digest mismatch",
+        'resolved_index["weight_map"][name] = artifact_name',
+        "materialized_candidate_not_promoted",
+    ],
+)
+require_text(
+    "deploy/training/preflight-materialized-native-mtp.py",
+    [
+        "immutable base checkpoint mismatch",
+        "materialized base link mismatch",
+        "materialized candidate link mismatch",
+        "exact base-plus-overlay mapping",
+        "status=OK_CANDIDATE_NOT_PROMOTED",
+    ],
+)
 
 benchmark = runpy.run_path(str(ROOT / "deploy/spark/bench-decode.py"))
 prompts = benchmark["PROMPTS"]
@@ -319,6 +396,66 @@ sources = {entry["name"]: entry for entry in load_json("provenance/sources.json"
 require(sources["Apodex-1.1-mini"]["revision"] == REVISION, "model provenance revision drift")
 require(sources["mlx-lm"]["revision"] == "ed1fca4cef15a824c5f1702c80f70b4cffc8e4dd", "MLX-LM provenance drift")
 require(sources["sglang"]["revision"] == "0b3bb0cbe31873994c9f989fddfe2f87ca839fdd", "SGLang provenance drift")
+require(sources["DeepSpec"]["revision"] == "005e03b81cec38b7da6399833d609ee89a2587f2", "DeepSpec provenance drift")
+require(sources["DeepSpec"]["copied_files"] == [], "DeepSpec code must not be copied implicitly")
+require(sources["Kimi-K3-MLX-experiment"]["revision"] == "509554d577a9de737d9904adec119ff9d8404adb", "Kimi K3 kernel provenance drift")
+require(sources["Kimi-K3-MLX-experiment"]["copied_files"] == [], "incompatible Kimi K3 kernels must not be copied")
+
+require(mtp_training["schema_version"] == 1, "MTP training schema drift")
+require(mtp_training["target"]["model_id"] == MODEL_ID, "MTP training model id drift")
+require(mtp_training["target"]["revision"] == REVISION, "MTP training revision drift")
+require(mtp_training["target"]["hidden_size"] == 2048, "MTP hidden size drift")
+require(mtp_training["target"]["vocab_size"] == 248320, "MTP vocabulary drift")
+require(mtp_training["dataset"]["maximum_sequence_tokens"] == 4096, "MTP sequence bound drift")
+require(
+    mtp_training["distributed_training"]["collective_transport"] == "nccl_socket_receipt_required",
+    "MTP collective receipt gate drift",
+)
+require(mtp_training["native_mtp"]["trainable_prefixes"] == ["mtp."], "MTP trainable surface drift")
+require(mtp_training["native_mtp"]["tensor_count"] == 785, "MTP training tensor count drift")
+require(mtp_training["native_mtp"]["supervision"]["label_offset"] == 2, "MTP label shift drift")
+require(mtp_training["related_tracks"]["dspark2"]["status"] == "blocked_primary_source", "DSpark 2 must fail closed")
+require(mtp_training["related_tracks"]["regular_dspark"]["status"] == "design_reference_only", "regular DSpark must remain a reference")
+require(mtp_training["kernel_reuse"]["fused_expert_kernel"].startswith("not_compatible"), "Kimi fused kernel must fail closed")
+require(mtp_training["kernel_reuse"]["cuda_target_training_fast_path"].startswith("requires_separate"), "CUDA training fast path must remain unqualified")
+require(mtp_training["promotion"]["requires_exact_greedy_trajectory"] is True, "MTP trajectory gate drift")
+
+require(
+    mtp_topology["schema"] == "apodex-native-mtp-training-topology-v1",
+    "MTP training topology schema drift",
+)
+require(mtp_topology["world_size"] == 5, "MTP topology world-size drift")
+require(mtp_topology["processes_per_node"] == 1, "MTP topology process-count drift")
+require(
+    mtp_topology["network"]["transport"] == "nccl_socket",
+    "MTP topology transport drift",
+)
+require(
+    set(mtp_topology["network"]["profiles"]) == {"rail-a", "rail-b", "dual-rail"},
+    "MTP topology rail-profile drift",
+)
+require(
+    all(
+        profile["status"] == "candidate_requires_functional_receipt"
+        for profile in mtp_topology["network"]["profiles"].values()
+    ),
+    "MTP topology profile must fail closed",
+)
+require(
+    [node["rank"] for node in mtp_topology["nodes"]] == list(range(5)),
+    "MTP topology rank order drift",
+)
+require(
+    len(
+        {
+            address
+            for node in mtp_topology["nodes"]
+            for address in node["interfaces"].values()
+        }
+    )
+    == 10,
+    "MTP topology interface addresses must be unique",
+)
 
 require(pd_runtime["status"] == "reference_candidate", "P/D runtime must remain a candidate")
 require(pd_runtime["packages"]["sglang"] == spark["packages"]["sglang"], "P/D SGLang version drift")
@@ -470,6 +607,14 @@ executables = [
     "deploy/mac/probe-reference.py",
     "deploy/mac/runtime-preflight.py",
     "deploy/mac/serve-checkpoint.py",
+    "deploy/training/materialize-native-mtp.py",
+    "deploy/training/bench-native-mtp-collective.py",
+    "deploy/training/launch-native-mtp-rank.py",
+    "deploy/training/preflight-materialized-native-mtp.py",
+    "deploy/training/prepare-native-mtp-data.py",
+    "deploy/training/train-native-mtp.py",
+    "deploy/training/validate-native-mtp-data.py",
+    "deploy/training/validate-native-mtp-overlay.py",
     "deploy/spark/bench-decode.py",
     "deploy/spark/checkpoint-preflight.sh",
     "deploy/spark/compare-decode.py",

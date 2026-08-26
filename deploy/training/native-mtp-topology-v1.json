@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "schema": "apodex-native-mtp-training-topology-v1",
+  "cluster_id": "apodex-five-spark-native-mtp",
+  "target": {
+    "model_id": "apodex/Apodex-1.1-mini",
+    "revision": "62583b464707ad58848bc2ab066747d8d5b02533"
+  },
+  "world_size": 5,
+  "processes_per_node": 1,
+  "rendezvous": {
+    "master_node": "spark-one",
+    "master_address": "10.20.1.12",
+    "master_port": 29683
+  },
+  "network": {
+    "transport": "nccl_socket",
+    "default_profile": "rail-a",
+    "profiles": {
+      "rail-a": {
+        "status": "candidate_requires_functional_receipt",
+        "interfaces": [
+          "enp1s0f0np0"
+        ],
+        "nccl_socket_ifname": "=enp1s0f0np0",
+        "gloo_socket_ifname": "enp1s0f0np0",
+        "nccl_cross_nic": 0
+      },
+      "rail-b": {
+        "status": "candidate_requires_functional_receipt",
+        "interfaces": [
+          "enP2p1s0f0np0"
+        ],
+        "nccl_socket_ifname": "=enP2p1s0f0np0",
+        "gloo_socket_ifname": "enP2p1s0f0np0",
+        "nccl_cross_nic": 0
+      },
+      "dual-rail": {
+        "status": "candidate_requires_functional_receipt",
+        "interfaces": [
+          "enp1s0f0np0",
+          "enP2p1s0f0np0"
+        ],
+        "nccl_socket_ifname": "=enp1s0f0np0,enP2p1s0f0np0",
+        "gloo_socket_ifname": "enp1s0f0np0",
+        "nccl_cross_nic": 0
+      }
+    }
+  },
+  "collective_benchmark": {
+    "required_message_bytes": [
+      1048576,
+      67108864,
+      268435456
+    ],
+    "minimum_iterations": 5,
+    "warmup_iterations": 3
+  },
+  "nodes": [
+    {
+      "rank": 0,
+      "node_id": "spark-one",
+      "ssh_alias": "spark-one",
+      "management_address": "192.168.0.238",
+      "interfaces": {
+        "enp1s0f0np0": "10.20.1.12",
+        "enP2p1s0f0np0": "10.20.2.12"
+      }
+    },
+    {
+      "rank": 1,
+      "node_id": "spark-two",
+      "ssh_alias": "spark-two",
+      "management_address": "192.168.0.244",
+      "interfaces": {
+        "enp1s0f0np0": "10.20.1.13",
+        "enP2p1s0f0np0": "10.20.2.13"
+      }
+    },
+    {
+      "rank": 2,
+      "node_id": "spark-three",
+      "ssh_alias": "spark-three",
+      "management_address": "192.168.0.118",
+      "interfaces": {
+        "enp1s0f0np0": "10.20.1.14",
+        "enP2p1s0f0np0": "10.20.2.14"
+      }
+    },
+    {
+      "rank": 3,
+      "node_id": "spark-four",
+      "ssh_alias": "spark-four",
+      "management_address": "192.168.0.58",
+      "interfaces": {
+        "enp1s0f0np0": "10.20.1.15",
+        "enP2p1s0f0np0": "10.20.2.15"
+      }
+    },
+    {
+      "rank": 4,
+      "node_id": "spark-five",
+      "ssh_alias": "spark-five",
+      "management_address": "192.168.0.114",
+      "interfaces": {
+        "enp1s0f0np0": "10.20.1.16",
+        "enP2p1s0f0np0": "10.20.2.16"
+      }
+    }
+  ]
+}

@@ -8,7 +8,14 @@ model_dir="${APODEX_MODEL_DIR:?Set APODEX_MODEL_DIR to the pinned checkpoint dir
 bind_host="${APODEX_BIND_HOST:-127.0.0.1}"
 port="${APODEX_PORT:-18082}"
 
-"${script_dir}/checkpoint-preflight.sh"
+if [[ -f "${model_dir}/APODEX_MTP_MATERIALIZATION.json" ]]; then
+  python3 "${repo_root}/deploy/training/preflight-materialized-native-mtp.py" \
+    --contract "${APODEX_MTP_TRAINING_CONTRACT:-${repo_root}/training/apodex-native-mtp-v1.json}" \
+    --checkpoint-manifest "${APODEX_CHECKSUM_MANIFEST:-${repo_root}/provenance/apodex-1.1-mini-62583b.sha256}" \
+    --model-dir "${model_dir}"
+else
+  "${script_dir}/checkpoint-preflight.sh"
+fi
 python3 "${script_dir}/runtime-preflight.py" "${runtime_contract}"
 
 if [[ "${bind_host}" != "127.0.0.1" && "${APODEX_ALLOW_NONLOCAL_BIND:-0}" != "1" ]]; then

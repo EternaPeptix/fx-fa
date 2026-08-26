@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "id": "apodex-native-mtp-v1",
+  "status": "candidate_untrained",
+  "target": {
+    "model_id": "apodex/Apodex-1.1-mini",
+    "revision": "62583b464707ad58848bc2ab066747d8d5b02533",
+    "architecture": "Qwen3_5MoeForConditionalGeneration",
+    "text_architecture": "Qwen3_5MoeForCausalLM",
+    "checkpoint_manifest_sha256": "1eeab961976a0961019b0a3b3f6e667aa2b94f06f92de307f2875c2753b18127",
+    "dtype": "bfloat16",
+    "hidden_size": 2048,
+    "vocab_size": 248320,
+    "num_hidden_layers": 40,
+    "num_experts": 256,
+    "num_experts_per_token": 8,
+    "native_context_tokens": 262144,
+    "tokenizer_files": {
+      "config.json": "5e4d7f74fec2f360eb9cfbfcd6ec0c4c76e684d3a11caaed259d9fd9bfbc7944",
+      "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+      "tokenizer_config.json": "35cc7d2976f3bdd453460a87d5ee2c2b05165b94be85b687ebc4792ee8ef4917"
+    }
+  },
+  "teacher": {
+    "response_source": "same_pinned_target",
+    "thinking": false,
+    "requires_regenerated_responses": true,
+    "target_is_frozen": true
+  },
+  "dataset": {
+    "schema": "apodex-mtp-token-cache-v1",
+    "assistant_only_loss": true,
+    "minimum_supervised_tokens": 3,
+    "maximum_sequence_tokens": 4096,
+    "split_group_field": "group_id",
+    "required_splits": [
+      "train",
+      "validation"
+    ],
+    "forbid_group_overlap": true,
+    "forbid_token_sequence_overlap": true,
+    "requires_secret_free_attestation": true
+  },
+  "native_mtp": {
+    "checkpoint_kind": "mtp_only_safetensors_overlay",
+    "inference_algorithm_cli": "NEXTN",
+    "inference_algorithm_resolved": "EAGLE",
+    "trainable_prefixes": [
+      "mtp."
+    ],
+    "frozen_prefixes": [
+      "model.",
+      "lm_head."
+    ],
+    "tensor_count": 785,
+    "num_hidden_layers": 1,
+    "attention_type": "full_attention",
+    "uses_dedicated_embeddings": false,
+    "uses_dedicated_lm_head": false,
+    "supervision": {
+      "target_hidden_offset": 0,
+      "input_embedding_offset": 1,
+      "label_offset": 2,
+      "objective": "assistant_masked_next_next_token_cross_entropy"
+    },
+    "draft_width": {
+      "minimum": 0,
+      "maximum": 8,
+      "adaptive": true,
+      "target_verifier_owns_output": true
+    }
+  },
+  "distributed_training": {
+    "initial_strategy": "one_target_replica_per_spark_ddp_drafter_only",
+    "processes_per_spark": 1,
+    "gradient_accumulation_required": true,
+    "topology": "deploy/training/native-mtp-topology-v1.json",
+    "collective_transport": "nccl_socket_receipt_required",
+    "functional_collective_receipt_required": true,
+    "live_serving_must_be_stopped_explicitly": true
+  },
+  "related_tracks": {
+    "eagle3": {
+      "status": "adapter_required",
+      "reference": "deepseek-ai/DeepSpec@005e03b81cec38b7da6399833d609ee89a2587f2",
+      "reason": "The pinned implementation supports Qwen3 and Gemma4, not Apodex's Qwen3.5 hybrid MoE topology."
+    },
+    "regular_dspark": {
+      "status": "design_reference_only",
+      "reference": "deepseek-ai/DeepSpec@005e03b81cec38b7da6399833d609ee89a2587f2",
+      "reason": "Regular DSpark informs data, loss, confidence scheduling, and FSDP2 design but is not DSpark 2."
+    },
+    "dspark2": {
+      "status": "blocked_primary_source",
+      "reason": "No primary architecture, checkpoint, code revision, or license has been supplied; regular DSpark must not be relabeled."
+    }
+  },
+  "kernel_reuse": {
+    "kimi_k3_mlx_revision": "509554d577a9de737d9904adec119ff9d8404adb",
+    "transactional_hybrid_cache": "design_reused_in_drafter_abi",
+    "fused_expert_kernel": "not_compatible_kimi_specific_quantized_decode_shapes",
+    "packed_moe_front": "not_compatible_kimi_specific_affine8_group64_layout",
+    "cuda_target_training_fast_path": "requires_separate_qualified_fla_or_sglang_adapter",
+    "policy": "default_off_until_exact_shape_numeric_and_end_to_end_gates_pass"
+  },
+  "promotion": {
+    "requires_exact_greedy_trajectory": true,
+    "minimum_median_speedup": 1.05,
+    "minimum_weighted_acceptance_rate": 0.5,
+    "required_context_profiles": [
+      "native-262k",
+      "yarn-524k",
+      "yarn-1010k"
+    ],
+    "paired_serial_control": true,
+    "untrained_or_unvalidated_checkpoints_fail_closed": true
+  }
+}

@@ -169,6 +169,69 @@ then reports per-prompt and median speedup. Its provisional promotion gates are
 at least 1.05x median speedup and 50% weighted draft acceptance; neither gate is
 a performance claim until fresh receipts pass on the staged checkpoint.
 
+## Native MTP training boundary
+
+`training/apodex-native-mtp-v1.json` pins the first trainable candidate to the
+same target revision and to the checkpoint's exact 785-tensor `mtp.*` surface.
+The target text model, embedding table, and LM head are frozen. Supervision is
+the native next-next-token shift: target hidden state at position `t` and the
+embedding at `t+1` train the MTP head to predict the target token at `t+2`.
+Only target-regenerated, non-thinking assistant spans contribute loss.
+
+`deploy/training/prepare-native-mtp-data.py` converts attested OpenAI-format
+conversations into token IDs and assistant masks using the pinned tokenizer.
+The generated cache omits raw conversation text, rejects template prefix
+rewrites, split-group leakage, cross-split duplicate token sequences,
+overlength rows, and rows with too little shifted supervision. Its manifest
+binds every source and output by digest. `validate-native-mtp-data.py` repeats
+that validation without loading Transformers or model weights.
+
+`deploy/training/train-native-mtp.py` is a maintenance-window trainer. It
+loads the Qwen3.5 text target without the vision tower, freezes it, initializes
+the one-layer full-attention MTP module from the checkpoint, and trains only
+that module. Production mode requires one process on each of the five Sparks
+and an explicit maintenance acknowledgement; a one-step single-Spark mode is
+reserved for a controlled smoke test. The initial collective strategy is
+drafter-only DDP and remains unqualified until a maintenance-window transport
+microbenchmark. The live P/D workers must never be stopped implicitly.
+
+The five-rank topology and launcher make that boundary executable. Three
+socket-only candidates (rail A, rail B, and dual rail) are explicit; inherited
+NCCL and Torch-NCCL settings are removed, IB/RoCE is disabled, and exact
+interfaces are selected. Production training requires a functional all-reduce
+receipt from the same target, topology, rail profile, five-rank world, and
+harness revision. The launcher verifies both operator acknowledgements, live
+interface addresses, and an idle GPU, but it has no service-stop operation.
+
+Training exports an MTP-only safetensors artifact. The validator requires the
+candidate to contain all and only the 785 original MTP tensor names with exact
+base dtypes and shapes. `materialize-native-mtp.py` then builds a full model
+view by keeping every immutable target shard and changing only the index
+entries for `mtp.*`; it does not rewrite the 72 GB base checkpoint. A valid
+overlay is still a candidate. The native-MTP launcher detects that view and
+runs its dedicated preflight, which rehashes the original 28-file checkpoint,
+validates every base and candidate symlink, reconstructs the one allowed index
+delta, and rejects any extra file. Serial trajectory, acceptance, speed, context,
+and tool-call gates remain mandatory before promotion.
+
+The pinned DeepSpec revision informs the regular DSpark and EAGLE3 training
+shape, but its implementations support Qwen3 and Gemma4 rather than Apodex's
+Qwen3.5 hybrid MoE target. EAGLE3 therefore still needs a Qwen3.5 adapter.
+DSpark 2 remains blocked on its distinct primary architecture and checkpoint;
+regular DSpark is never relabeled as DSpark 2.
+
+The Kimi K3 kernel branch was audited before reuse. Its transactional rollback
+across recurrent and attention caches already informs the target-owned drafter
+ABI. Its fused expert and packed MoE-front kernels deliberately fail closed
+outside Kimi's quantized decode layouts (including affine-8/group-64 and a
+different hidden width), so they are not numerically or structurally
+compatible with Apodex's BF16 2048-by-512 native MTP layer. They remain
+uncopied. A future MLX Apodex drafter may reuse the lifecycle pattern only
+after exact-shape tests, full hybrid-cache rollback, deterministic output, and
+end-to-end speed gates. The Spark target trainer separately requires a pinned
+CUDA linear-attention fast path; the stock Transformers fallback is a
+correctness bring-up path, not a production-speed claim.
+
 ## YaRN profile overlays
 
 The files under `profiles/apodex-1.1-mini` are declarative and never replace
