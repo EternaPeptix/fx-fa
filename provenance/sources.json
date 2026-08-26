@@ -34,10 +34,26 @@
       "copied_files": []
     },
     {
+      "name": "mlx-lm",
+      "url": "https://github.com/ml-explore/mlx-lm",
+      "revision": "ed1fca4cef15a824c5f1702c80f70b4cffc8e4dd",
+      "license": "MIT",
+      "relationship": "runtime-reference",
+      "copied_files": []
+    },
+    {
+      "name": "sglang",
+      "url": "https://github.com/sgl-project/sglang",
+      "revision": "0b3bb0cbe31873994c9f989fddfe2f87ca839fdd",
+      "license": "Apache-2.0",
+      "relationship": "runtime-reference",
+      "copied_files": []
+    },
+    {
       "name": "Apodex-1.1-mini",
       "url": "https://huggingface.co/apodex/Apodex-1.1-mini",
       "revision": "62583b464707ad58848bc2ab066747d8d5b02533",
-      "license": "review-model-card-before-deployment",
+      "license": "Apache-2.0",
       "relationship": "model-reference",
       "copied_files": []
     }

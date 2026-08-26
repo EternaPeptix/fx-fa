@@ -59,3 +59,137 @@ starts, stops, or mutates a backend.
 The full implementation and promotion plan is maintained outside this fork as
 the cluster deployment design record. This file documents only behavior that
 the checked-in foundations enforce or explicitly gate.
+
+## Spark reference endpoint
+
+`deploy/spark/reference-runtime.json` records the first observed host-native
+Spark runtime, including package versions and hashes of the installed SGLang
+Qwen3.5 implementation. It is a reference-only runtime: those host packages
+are mutable and cannot satisfy the distributed-runtime identity gate.
+
+`deploy/spark/launch-reference.sh` is intentionally serial. Before allocating
+the model it checks every checkpoint file against the pinned model revision,
+validates the Qwen3.5 hybrid topology, verifies the Python/CUDA package and
+source identities, and rejects a non-local bind unless it is explicitly
+authorized. The initial launch fixes BF16 target weights, native 262,144-token
+RoPE, Triton attention and Mamba backends, PyTorch sampling, one request, no
+radix cache, no overlap scheduler, no fused QK-normalization/RoPE kernel, no
+YaRN, and no speculative decoder.
+
+Hugging Face's local-directory downloader leaves zero-byte advisory `.lock`
+files under `.cache/huggingface/download` after a completed transfer. The
+checkpoint preflight therefore rejects only partial `*.incomplete` payloads;
+completeness and integrity are established by hashing all 28 pinned manifest
+files, including every weight shard.
+
+Cross-island staging uses `deploy/mac/serve-checkpoint.py`, which exposes only
+those 28 manifest paths and implements HTTP byte ranges without directory
+listing. `deploy/spark/fetch-checkpoint.sh` writes each transfer to an
+`*.incomplete` path, resumes from its exact byte offset, checks the individual
+SHA-256 digest, and only then promotes it to the final filename. Multiple
+disjoint file lists may run concurrently; the complete Spark preflight remains
+mandatory after every transfer.
+
+The checkpoint index contains 1,811 tensors, including 785 tensors under the
+native `mtp.*` namespace in shard 15. Checkpoint preflight binds those counts,
+their shard placement, and the MTP projection/layer anchors. The serial
+reference still disables speculation: native MTP is promoted only after it is
+measured against the exact serial trajectory with full hybrid-cache rollback.
+
+`deploy/spark/probe-reference.py` owns the endpoint acceptance checks. It
+requires health and served-model identity, two byte-equivalent serial assistant
+messages from identical greedy requests, and one correctly parsed forced tool
+call. Its optional native-context probe sends an exact token-ID count through
+SGLang's native generation endpoint and verifies the server-reported prompt
+length. Receipts contain timings, usage, and response hashes rather than model
+reasoning text.
+
+The full conditional checkpoint is loaded for this first reference. SGLang's
+`--language-only` flag is an encoder-disaggregation mode in the observed
+runtime, not merely a promise to omit vision weights, so it remains outside the
+reference contract until separately qualified.
+
+## Mac reference endpoint
+
+`deploy/mac/reference-runtime.json` pins an isolated CPython 3.12.14 runtime,
+the complete transitive package lock, MLX 0.32.2, MLX-LM 0.31.3, the Apple M3
+Ultra/Metal identity, and hashes of the loader, hybrid-cache, server,
+tokenizer, and Qwen3 Coder tool-parser sources. The runtime is rooted under
+`/Users/Shared/Apodex/runtimes`; it neither upgrades nor imports packages from
+the system Python environment.
+
+The patch-level MLX-LM pin is deliberate. Version 0.31.2 creates its Metal
+generation stream on the import thread and fails on the first server request
+once MLX enforces thread-local streams. Version 0.31.3 is the upstream patch
+release for that compatibility boundary, and preflight now hashes
+`generate.py` in addition to the server and model-loader sources.
+
+`deploy/mac/runtime-preflight.py` resolves the Apodex config to
+`mlx_lm.models.qwen3_5_moe.Model` without allocating weights. It validates the
+40-layer 256-expert topology, native 262,144-token context, tokenizer chat
+template, and inferred structured-tool parser. It also fails on any package,
+source, Python, macOS, SoC, Metal, or working-set drift.
+
+`deploy/mac/launch-reference.sh` is a target-only BF16 control. It binds to
+loopback by default, disables the cross-request prompt cache, fixes prefill and
+decode concurrency to one, disables thinking through the checkpoint's own chat
+template, and provides neither a draft model nor YaRN overrides. The pinned
+MLX-LM Qwen3.5 sanitizer loads the language target while deliberately dropping
+vision and `mtp.*` tensors. Native MTP therefore remains a Spark-side
+qualification until a separately implemented MLX hybrid-state drafter can
+preserve and roll back every recurrent cache component.
+
+`deploy/mac/probe-reference.py` requires health, exact local model-path
+identity, two byte-equivalent greedy assistant messages, and a correctly
+parsed forced tool call. Its receipt stores hashes, timings, and usage rather
+than model reasoning text.
+
+## Native MTP qualification
+
+`deploy/spark/launch-native-mtp.sh` is a candidate, not a promoted default. It
+uses the checkpoint itself as the NEXTN draft source; the pinned SGLang runtime
+resolves NEXTN to EAGLE and maps the Qwen3.5 conditional architecture to its
+single-layer `Qwen3_5ForCausalLMMTP` loader. The launch fixes the fallback tuple
+to three draft steps, top-k one, and four verify tokens. Radix caching and the
+overlap scheduler remain disabled during qualification so the first comparison
+does not mix MTP gains with unrelated scheduling state.
+
+`deploy/spark/bench-decode.py` applies one immutable eight-prompt suite to the
+serial and native-MTP endpoints on the same Spark. Every prompt uses greedy
+target verification and a fixed 256-token decode. The receipt records wall
+throughput and SGLang's per-request accepted/proposed draft counts, acceptance
+rate, acceptance length, and verify count. `deploy/spark/compare-decode.py`
+requires every candidate output hash to match the serial target trajectory,
+then reports per-prompt and median speedup. Its provisional promotion gates are
+at least 1.05x median speedup and 50% weighted draft acceptance; neither gate is
+a performance claim until fresh receipts pass on the staged checkpoint.
+
+## YaRN profile overlays
+
+The files under `profiles/apodex-1.1-mini` are declarative and never replace
+the pinned checkpoint config in place. `deploy/spark/materialize-profile.py`
+first requires the native revision directory and all 28 manifest paths. It
+then creates a new, receipt-bound directory containing a resolved `config.json`
+and relative links to the immutable checkpoint files. Existing overlays are
+reused only when the source revision, base/profile/resolved-config hashes, and
+every linked file still match; a mismatch fails without rewriting either tree.
+
+`deploy/spark/launch-yarn.py` requires an explicit `APODEX_PROFILE_JSON`. It
+runs the complete checkpoint and runtime preflights before materialization and
+serves the resolved overlay with a context/KV ceiling equal to the profile's
+advertised limit. Experimental 1.5M and 2M profiles additionally require
+`APODEX_ALLOW_EXPERIMENTAL_PROFILE=1`. All YaRN launches remain serial, local,
+single-request candidates with radix caching and overlap disabled.
+
+`deploy/mac/launch-yarn.sh` applies the same immutable overlay and opt-in rule
+to the pinned MLX runtime. Before allocating target weights it resolves the
+overlay through the Qwen3.5 MoE class, constructs MLX's `YarnRoPE`, rechecks the
+factor/original-context/mRoPE fields, and revalidates structured tool parsing.
+It remains a target-only, cache-free serial endpoint.
+
+Promotion proceeds in order: 524,288; 1,010,000; then the explicitly gated
+1.5M and 2M probes. Successful config parsing or KV allocation is not a pass.
+Each profile must finish warmup, local and LAN generation, an exact near-limit
+input-token probe, and separate long-context retrieval/quality tests. A failed
+larger profile does not alter the native reference or a previously qualified
+smaller overlay.

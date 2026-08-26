@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "status": "reference_only",
+  "model": {
+    "id": "apodex/Apodex-1.1-mini",
+    "revision": "62583b464707ad58848bc2ab066747d8d5b02533",
+    "architecture": "Qwen3_5MoeForConditionalGeneration",
+    "native_context_tokens": 262144,
+    "weight_tensor_count": 1811,
+    "native_mtp_tensor_count": 785,
+    "checkpoint_manifest": "provenance/apodex-1.1-mini-62583b.sha256"
+  },
+  "host": {
+    "kind": "dgx_spark",
+    "gpu": "NVIDIA GB10",
+    "compute_capability": "12.1",
+    "driver": "580.173.02",
+    "kernel": "6.17.0-1031-nvidia"
+  },
+  "python": {
+    "executable": "/usr/bin/python3",
+    "version_prefix": "3.12.3"
+  },
+  "packages": {
+    "sglang": "0.5.15.post1",
+    "torch": "2.11.0+cu130",
+    "transformers": "5.12.1",
+    "flashinfer": "0.6.12",
+    "safetensors": "0.8.0",
+    "cuda": "13.0"
+  },
+  "sglang_source_sha256": {
+    "srt/models/qwen3_5.py": "48a8e32043f1bcf711243152e53db5a1bdec0372913a28acd6fd59bc0feedf6b",
+    "srt/models/qwen3_5_mtp.py": "65d7569ec2a96a31fcaec5559644212f7b41ab0394dbfb74f0dba8a0b75bb84c",
+    "srt/models/qwen3_vl.py": "e0ee61eabd755724dbe382de914c542c7fca7f273901d4e7374a2201027d1ba8",
+    "srt/configs/model_config.py": "dde4d457b1ddbe9274cc7afb011e202ec01c15cba6efcbc87f91225017183c63",
+    "srt/server_args.py": "ad470ede790c2b5fdf13d82dbf24ea6821747b8a5c581e81224ed7603bc23710",
+    "srt/arg_groups/speculative_hook.py": "ac95f1c55f9fa196f8abb4183c5775bc8b279a5ff56ca61b2e01616f081cb8a7",
+    "srt/arg_groups/overrides.py": "9152d913b5f3ca2578312c830946ff69e159866b889d544b50f1f3c4b23c0662",
+    "srt/speculative/eagle_worker_v2.py": "76ec7edc7ae544c81606740d8a2358995b877327c1627af46a6b980fb8b2bce4",
+    "srt/speculative/spec_utils.py": "017b0a92a3f66382a1bf7212b96fc073d1f8748714764ca6090cd4e46b19e3cc",
+    "srt/managers/tokenizer_manager.py": "3b000db903f0995809b319054d3b40f77ea889cae8ff0bfd50287ca6a241f747"
+  },
+  "launch_contract": {
+    "bind_host": "127.0.0.1",
+    "port": 18080,
+    "tensor_parallel_size": 1,
+    "dtype": "bfloat16",
+    "attention_backend": "triton",
+    "mamba_backend": "triton",
+    "sampling_backend": "pytorch",
+    "max_running_requests": 1,
+    "max_total_tokens": 262144,
+    "chunked_prefill_size": 8192,
+    "max_prefill_tokens": 16384,
+    "radix_cache": false,
+    "overlap_schedule": false,
+    "speculative_decoding": false,
+    "fused_qk_norm_rope": false,
+    "yarn": false
+  },
+  "native_mtp_contract": {
+    "served_model_name": "apodex-1.1-mini-62583b-native-mtp",
+    "port": 18082,
+    "algorithm_cli": "NEXTN",
+    "algorithm_resolved": "EAGLE",
+    "draft_model_path": "same_as_target",
+    "num_steps": 3,
+    "eagle_topk": 1,
+    "num_draft_tokens": 4,
+    "accept_threshold_single": 1.0,
+    "accept_threshold_acc": 1.0,
+    "rejection_sampling": false,
+    "attention_mode": "prefill",
+    "radix_cache": false,
+    "overlap_schedule": false,
+    "promotion_requires_exact_greedy_trajectory": true
+  },
+  "promotion_blockers": [
+    "This is a mutable host-Python reference runtime, not an immutable distributed runtime image.",
+    "Native 262k startup, warmup, exact serial generation, tool calling, and LAN generation have not yet passed.",
+    "The checkpoint's 785 native MTP tensors are identity-checked but deliberately disabled by this serial contract.",
+    "No YaRN profile or speculative drafter is enabled by this contract."
+  ]
+}

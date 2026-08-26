@@ -128,6 +128,11 @@ pub fn build(b: *std.Build) void {
     );
     cluster_test_step.dependOn(&run_cluster_tests.step);
     cluster_test_step.dependOn(&run_cluster_cli_tests.step);
+    const deployment_contract_tests = b.addSystemCommand(&.{
+        "python3",
+        "scripts/validate-deployment-contracts.py",
+    });
+    cluster_test_step.dependOn(&deployment_contract_tests.step);
 
     if (wasm_surface != .none) {
         addWasmArtifact(b, wasm_surface, git_commit, app_version, update_channel);
