@@ -87,7 +87,10 @@
     "conv_group_size": 16,
     "selector_rank": 256,
     "selector_top_k": 16,
-    "selector_loss_weight": 1.0
+    "selector_loss_weight": 1.0,
+    "parameter_count": 337487104,
+    "state_key_count": 81,
+    "state_schema_sha256": "e6fedc82ada3837518afc1e84705dd59fa0a75a13050314543d6328b64e9a73f"
   },
   "dataset": {
     "schema": "apodex-dflash2-regenerated-v1",
@@ -99,9 +102,13 @@
     "ignore_source_assistant_responses": true,
     "target_regenerated_responses": true,
     "thinking": false,
+    "chat_template_kwargs": {"enable_thinking": false},
     "temperature": 0.0,
+    "maximum_target_response_tokens": 512,
+    "response_template_overhead_tokens": 16,
     "assistant_only_loss": true,
     "maximum_sequence_tokens": 2048,
+    "reject_sequence_truncation": true,
     "minimum_train_rows": 4096,
     "minimum_validation_rows": 256,
     "forbid_prompt_overlap": true,
@@ -123,6 +130,7 @@
     "max_grad_norm": 1.0,
     "shuffle_seed": 62583,
     "collective_transport": "nccl_socket_receipt_required",
+    "checkpoint_storage": "complete_rank_local_copy_via_singleton_process_group",
     "live_serving_must_be_stopped_explicitly": true
   },
   "promotion": {

@@ -11,10 +11,12 @@ import json
 import os
 import pathlib
 import platform
+import socket
 import tempfile
 from typing import Any
 
-from dflash2_contract import NEMO_AUTOMODEL_REVISION, load_contract, sha256_file
+from dflash2_contract import NEMO_AUTOMODEL_REVISION, load_contract, sha256_file, validate_harness_bundle
+from training_cluster import resolve_harness_revision
 
 
 def fail(message: str) -> None:
@@ -178,6 +180,7 @@ def main() -> None:
     parser.add_argument("--model-dir", type=pathlib.Path, required=True)
     parser.add_argument("--adapter", type=pathlib.Path, required=True)
     parser.add_argument("--image-id", required=True)
+    parser.add_argument("--harness-revision", required=True)
     parser.add_argument("--receipt", type=pathlib.Path)
     parser.add_argument("--require-cuda", action="store_true")
     args = parser.parse_args()
@@ -187,6 +190,14 @@ def main() -> None:
         fail("--image-id must be an exact sha256 Docker image ID")
     if os.environ.get("APODEX_NEMO_AUTOMODEL_REVISION") != NEMO_AUTOMODEL_REVISION:
         fail("runtime environment does not expose the pinned AutoModel revision")
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    actual_harness_revision = resolve_harness_revision(repo_root)
+    if args.harness_revision != actual_harness_revision:
+        fail(
+            f"--harness-revision must equal this checkout's revision: "
+            f"{args.harness_revision} != {actual_harness_revision}"
+        )
+    validate_harness_bundle(repo_root, actual_harness_revision)
 
     import torch
     import transformers
@@ -289,8 +300,14 @@ def main() -> None:
         "schema": "apodex-dflash2-runtime-probe-v1",
         "status": "pass_no_target_weight_allocation",
         "runtime_image_id": args.image_id,
+        "harness_revision": actual_harness_revision,
+        "nemo_automodel_revision": NEMO_AUTOMODEL_REVISION,
         "contract": {"id": contract["id"], "sha256": sha256_file(args.contract.expanduser().resolve())},
-        "platform": {"machine": platform.machine(), "python": platform.python_version()},
+        "platform": {
+            "machine": platform.machine(),
+            "python": platform.python_version(),
+            "node_id": socket.gethostname().split(".", 1)[0].lower(),
+        },
         "packages": {
             "torch": torch.__version__,
             "transformers": transformers.__version__,

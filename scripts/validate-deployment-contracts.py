@@ -460,10 +460,22 @@ require(dflash2_training["target"]["token_ids"]["highest_assigned"] == 248069, "
 require(dflash2_training["draft"]["target_layer_ids"] == [1, 10, 19, 28, 37], "DFlash2 target layers drift")
 require(dflash2_training["draft"]["intermediate_size"] == 4096, "DFlash2 draft FFN drift")
 require(dflash2_training["draft"]["block_size"] == 8, "DFlash2 block size drift")
+require(dflash2_training["draft"]["parameter_count"] == 337487104, "DFlash2 parameter count drift")
+require(dflash2_training["draft"]["state_key_count"] == 81, "DFlash2 state key count drift")
+require(
+    dflash2_training["draft"]["state_schema_sha256"]
+    == "e6fedc82ada3837518afc1e84705dd59fa0a75a13050314543d6328b64e9a73f",
+    "DFlash2 state schema drift",
+)
 require(dflash2_training["training"]["world_size"] == 5, "DFlash2 world size drift")
 require(
     dflash2_training["training"]["strategy"] == "one_frozen_target_replica_per_spark_ddp_drafter_only",
     "DFlash2 distributed strategy drift",
+)
+require(
+    dflash2_training["training"]["checkpoint_storage"]
+    == "complete_rank_local_copy_via_singleton_process_group",
+    "DFlash2 checkpoint storage drift",
 )
 require(dflash2_training["dataset"]["prompt_source_license"] == "Apache-2.0", "DFlash2 dataset license drift")
 require(
@@ -476,6 +488,12 @@ require(
     "DFlash2 prompt source file digest drift",
 )
 require(dflash2_training["dataset"]["target_regenerated_responses"] is True, "DFlash2 target regeneration required")
+require(
+    dflash2_training["dataset"]["chat_template_kwargs"] == {"enable_thinking": False},
+    "DFlash2 non-thinking template drift",
+)
+require(dflash2_training["dataset"]["maximum_target_response_tokens"] == 512, "DFlash2 response bound drift")
+require(dflash2_training["dataset"]["reject_sequence_truncation"] is True, "DFlash2 must reject truncation")
 require(dflash2_training["promotion"]["requires_exact_greedy_trajectory"] is True, "DFlash2 trajectory gate drift")
 
 require_text(
@@ -486,6 +504,11 @@ require_text(
         "draft_intermediate_size",
         "Qwen3DFlash2DraftModel",
         "APODEX_NEMO_AUTOMODEL_REVISION",
+        "use_local_synchronization=True",
+        "checkpoint.save_consolidated=final",
+        "force_non_thinking_chat_template",
+        "ApodexTokenizerFactory",
+        "_apodex_original_chat_template",
     ],
 )
 require_text(
@@ -505,6 +528,27 @@ require_text(
         "target generation drift",
         "minimum_train_rows",
         "minimum_validation_rows",
+        "audit_split_tokens",
+        "do_not_truncate",
+        "rows_without_valid_anchor",
+    ],
+)
+require_text(
+    "deploy/training/dflash2_tokenization.py",
+    [
+        "NON_THINKING_TEMPLATE_PREFIX",
+        "enable_thinking = false",
+        "load_training_tokenizer",
+        "prompt_token_count",
+    ],
+)
+require_text(
+    "deploy/training/select-dflash2-prompts.py",
+    [
+        "maximum_prompt_tokens",
+        "maximum_target_response_tokens",
+        "response_template_overhead_tokens",
+        "rejected_by_token_bound",
     ],
 )
 require_text(
@@ -525,6 +569,103 @@ require_text(
         "m.version('quack-kernels') == '0.5.0'",
         "APODEX_NEMO_AUTOMODEL_REVISION",
         "TORCH_CUDA_ARCH_LIST=12.0",
+    ],
+)
+require_text(
+    "deploy/training/probe-dflash2-runtime.py",
+    [
+        "--harness-revision",
+        "resolve_harness_revision",
+        '"node_id": socket.gethostname()',
+        '"nemo_automodel_revision": NEMO_AUTOMODEL_REVISION',
+        "run_dflash2_draft_kernel_smoke",
+        "run_qwen35_target_kernel_smoke",
+    ],
+)
+require_text(
+    "deploy/training/launch-dflash2-rank.py",
+    [
+        "validate_runtime_receipt",
+        "validate_dataset_manifest",
+        "validate_collective_receipt",
+        "require_idle_gpu",
+        "APODEX_LIVE_WORKERS_VERIFIED_STOPPED",
+        'choices=("benchmark", "smoke", "train")',
+    ],
+)
+require_text(
+    "deploy/training/run-dflash2-rank.py",
+    [
+        '["docker", "image", "inspect", tag]',
+        '"ai.apodex.harness.revision"',
+        '"--gpus"',
+        '"--network"',
+        '"no-new-privileges"',
+        "validate-dflash2-checkpoint.py",
+    ],
+)
+require_text(
+    "deploy/training/validate-dflash2-checkpoint.py",
+    [
+        "pass_complete_rank_local_copy",
+        "Qwen3DFlash2DraftModel",
+        "state_schema_sha256",
+        "LATEST",
+        "optimizer_tree_sha256",
+    ],
+)
+require_text(
+    "deploy/training/compare-dflash2-rank-receipts.py",
+    [
+        "pass_five_matching_rank_local_copies",
+        "exactly {WORLD_SIZE} rank receipts are required",
+        "consolidated_tree_sha256",
+        "optimizer_tree_sha256",
+    ],
+)
+require_text(
+    "deploy/training/package-dflash2-harness.py",
+    [
+        "HARNESS_BUNDLE_FILES",
+        '"status": "packaged"',
+        'git(repo_root, "status", "--porcelain", "--untracked-files=no")',
+        "APODEX_HARNESS_REVISION",
+        "APODEX_DFLASH2_BUNDLE.json",
+    ],
+)
+require_text(
+    "deploy/training/build-dflash2-runtime.sh",
+    [
+        "APODEX_HARNESS_REVISION_FILE",
+        "validate_harness_bundle",
+        'ai.apodex.harness.revision=${harness_revision}',
+        "refusing a dirty harness checkout",
+    ],
+)
+require_text(
+    "deploy/training/install-dflash2-harness.py",
+    [
+        "unsafe harness archive entry",
+        "validate_harness_bundle",
+        "refusing to replace existing destination",
+    ],
+)
+require_text(
+    "deploy/training/export-dflash2-runtime.py",
+    [
+        '"docker", "save"',
+        '"zstd", "-T0"',
+        '"ai.apodex.harness.revision"',
+        "archive_sha256",
+    ],
+)
+require_text(
+    "deploy/training/import-dflash2-runtime.py",
+    [
+        '"docker", "load"',
+        '"zstd", "-d"',
+        "runtime archive digest drift",
+        "already names",
     ],
 )
 

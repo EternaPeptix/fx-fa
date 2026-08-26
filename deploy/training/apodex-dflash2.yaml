@@ -54,4 +54,4 @@ checkpoint:
   enabled: true
   checkpoint_dir: /training-output/apodex-dflash2/checkpoints
   model_save_format: safetensors
-  save_consolidated: true
+  save_consolidated: final

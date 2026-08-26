@@ -43,6 +43,33 @@ if ! git -C "${nemo_source}" diff --quiet || ! git -C "${nemo_source}" diff --ca
   exit 1
 fi
 
+if [[ -d "${repo_root}/.git" ]]; then
+  harness_revision="$(git -C "${repo_root}" rev-parse HEAD)"
+  if ! git -C "${repo_root}" diff --quiet || ! git -C "${repo_root}" diff --cached --quiet; then
+    echo "build-dflash2-runtime: refusing a dirty harness checkout" >&2
+    exit 1
+  fi
+else
+  harness_revision_file="${APODEX_HARNESS_REVISION_FILE:-${repo_root}/APODEX_HARNESS_REVISION}"
+  if [[ ! -f "${harness_revision_file}" ]]; then
+    echo "build-dflash2-runtime: packaged harness omits revision receipt: ${harness_revision_file}" >&2
+    exit 1
+  fi
+  harness_revision="$(tr -d '\r\n' < "${harness_revision_file}")"
+  PYTHONPATH="${script_dir}" python3 - "${repo_root}" "${harness_revision}" <<'PY'
+import pathlib
+import sys
+
+from dflash2_contract import validate_harness_bundle
+
+validate_harness_bundle(pathlib.Path(sys.argv[1]), sys.argv[2])
+PY
+fi
+if [[ ! "${harness_revision}" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "build-dflash2-runtime: invalid harness revision: ${harness_revision}" >&2
+  exit 1
+fi
+
 actual_base_id="$(docker image inspect "${base_image}" --format '{{.Id}}')"
 if [[ "${actual_base_id}" != "${expected_base_id}" ]]; then
   echo "build-dflash2-runtime: base image drift: ${actual_base_id} != ${expected_base_id}" >&2
@@ -58,10 +85,10 @@ docker build \
   --build-arg "BASE_IMAGE=${base_image}" \
   --build-arg "APODEX_NEMO_AUTOMODEL_REVISION=${expected_revision}" \
   --build-arg "APODEX_BASE_IMAGE_ID=${expected_base_id}" \
-  --label "ai.apodex.harness.revision=$(git -C "${repo_root}" rev-parse HEAD)" \
+  --label "ai.apodex.harness.revision=${harness_revision}" \
   --file "${script_dir}/Dockerfile.dflash2" \
   --tag "${image_tag}" \
   "${nemo_source}"
 
 image_id="$(docker image inspect "${image_tag}" --format '{{.Id}}')"
-echo "build-dflash2-runtime: image=${image_tag} id=${image_id} source=${expected_revision} status=BUILT"
+echo "build-dflash2-runtime: image=${image_tag} id=${image_id} source=${expected_revision} harness=${harness_revision} status=BUILT"

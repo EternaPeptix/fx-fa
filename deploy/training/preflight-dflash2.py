@@ -130,6 +130,10 @@ def main() -> None:
         "build_draft_config=None",
         "draft_intermediate_size",
         "Qwen3DFlash2DraftModel",
+        "force_non_thinking_chat_template",
+        "ApodexTokenizerFactory",
+        "_apodex_original_chat_template",
+        "use_local_synchronization=True",
     ):
         if fragment not in adapter_text:
             fail(f"DFlash2 adapter seam drift: missing {fragment!r}")

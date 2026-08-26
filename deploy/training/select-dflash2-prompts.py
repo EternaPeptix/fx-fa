@@ -11,7 +11,8 @@ import pathlib
 import tempfile
 from typing import Any
 
-from dflash2_contract import load_contract, sha256_file
+from dflash2_contract import load_contract, sha256_file, validate_model_metadata
+from dflash2_tokenization import load_training_tokenizer, prompt_token_count
 
 
 def fail(message: str) -> None:
@@ -91,6 +92,7 @@ def atomic_write_jsonl(path: pathlib.Path, rows: list[dict[str, Any]]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--contract", type=pathlib.Path, required=True)
+    parser.add_argument("--model-dir", type=pathlib.Path, required=True)
     parser.add_argument("--input", type=pathlib.Path, required=True)
     parser.add_argument("--train-output", type=pathlib.Path, required=True)
     parser.add_argument("--validation-output", type=pathlib.Path, required=True)
@@ -102,6 +104,9 @@ def main() -> None:
     args = parser.parse_args()
 
     contract = load_contract(args.contract.expanduser().resolve())
+    model_dir = args.model_dir.expanduser().resolve()
+    validate_model_metadata(model_dir, contract)
+    tokenizer, tokenizer_contract = load_training_tokenizer(str(model_dir))
     input_path = args.input.expanduser().resolve()
     if not input_path.is_file():
         fail(f"input does not exist: {input_path}")
@@ -155,7 +160,33 @@ def main() -> None:
         )
     if len(candidates) < required:
         fail(f"only {len(candidates)} eligible unique prompts; need {required}")
-    selected = [row for _, row in sorted(candidates, key=lambda item: item[0])[:required]]
+    maximum_prompt_tokens = (
+        dataset_contract["maximum_sequence_tokens"]
+        - dataset_contract["maximum_target_response_tokens"]
+        - dataset_contract["response_template_overhead_tokens"]
+    )
+    selected = []
+    rejected_by_token_bound = 0
+    tokenized_candidates = 0
+    for _, row in sorted(candidates, key=lambda item: item[0]):
+        tokenized_candidates += 1
+        tokens = prompt_token_count(tokenizer, row["prompt"])
+        if tokens > maximum_prompt_tokens:
+            rejected_by_token_bound += 1
+            continue
+        row["tokenization"] = {
+            **tokenizer_contract,
+            "prompt_tokens": tokens,
+            "maximum_prompt_tokens": maximum_prompt_tokens,
+        }
+        selected.append(row)
+        if len(selected) == required:
+            break
+    if len(selected) < required:
+        fail(
+            f"only {len(selected)} prompts fit the exact token budget; need {required} "
+            f"after tokenizing {tokenized_candidates} candidates"
+        )
     validation_rows = selected[: args.validation_rows]
     train_rows = selected[args.validation_rows :]
     atomic_write_jsonl(args.train_output.expanduser().resolve(), train_rows)
@@ -167,6 +198,10 @@ def main() -> None:
                 "input": str(input_path),
                 "scanned_rows": scanned_rows,
                 "eligible_unique_prompts": len(candidates),
+                "tokenized_candidates": tokenized_candidates,
+                "rejected_by_token_bound": rejected_by_token_bound,
+                "maximum_prompt_tokens": maximum_prompt_tokens,
+                "tokenizer_contract": tokenizer_contract,
                 "train_rows": len(train_rows),
                 "validation_rows": len(validation_rows),
             },

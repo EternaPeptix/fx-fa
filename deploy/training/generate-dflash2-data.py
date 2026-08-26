@@ -62,12 +62,19 @@ def load_prompt_rows(path: pathlib.Path) -> list[dict[str, Any]]:
             prompt_id = row.get("prompt_id")
             prompt = row.get("prompt")
             prompt_sha256 = row.get("prompt_sha256")
+            tokenization = row.get("tokenization")
             if not isinstance(prompt_id, str) or not prompt_id or prompt_id in seen:
                 fail(f"invalid or duplicate prompt_id at {path}:{line_number}")
             if not isinstance(prompt, str) or not prompt.strip():
                 fail(f"empty prompt at {path}:{line_number}")
             if hashlib.sha256(prompt.encode("utf-8")).hexdigest() != prompt_sha256:
                 fail(f"prompt digest mismatch at {path}:{line_number}")
+            if (
+                not isinstance(tokenization, dict)
+                or not isinstance(tokenization.get("prompt_tokens"), int)
+                or tokenization["prompt_tokens"] <= 0
+            ):
+                fail(f"prompt tokenization metadata drift at {path}:{line_number}")
             seen.add(prompt_id)
             rows.append(row)
     if not rows:
@@ -143,6 +150,7 @@ def generate_one(
                 ],
                 "prompt": {
                     "sha256": row["prompt_sha256"],
+                    "tokenization": row["tokenization"],
                     "source": row.get("source"),
                     "selection": row.get("selection"),
                 },
@@ -188,6 +196,11 @@ def main() -> None:
         fail("concurrency, max tokens, and timeout must be positive; retries cannot be negative")
 
     contract = load_contract(args.contract.expanduser().resolve())
+    if args.max_tokens != contract["dataset"]["maximum_target_response_tokens"]:
+        fail(
+            f"--max-tokens must equal the contract: {args.max_tokens} != "
+            f"{contract['dataset']['maximum_target_response_tokens']}"
+        )
     served_model_id = contract["target"]["served_model_id"]
     model_list = request_json(args.base_url, "/v1/models", None, min(args.timeout, 30.0))
     advertised = {
@@ -204,6 +217,10 @@ def main() -> None:
     if not args.resume and (output_path.exists() or errors_path.exists()):
         fail("output or errors file already exists; use --resume or choose fresh paths")
     completed = existing_ids(output_path) if args.resume else set()
+    prompt_ids = {row["prompt_id"] for row in prompts}
+    unknown_completed = sorted(completed - prompt_ids)
+    if unknown_completed:
+        fail(f"resume output contains IDs outside the selected prompt set: {unknown_completed[:3]}")
     pending = [row for row in prompts if row["prompt_id"] not in completed]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     errors_path.parent.mkdir(parents=True, exist_ok=True)

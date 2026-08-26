@@ -12,14 +12,14 @@ import tempfile
 from typing import Any
 
 from dflash2_contract import (
+    DATASET_MANIFEST_SCHEMA,
     DATASET_SCHEMA,
     canonical_json_sha256,
     load_contract,
     sha256_file,
+    validate_model_metadata,
 )
-
-
-MANIFEST_SCHEMA = "apodex-dflash2-dataset-manifest-v1"
+from dflash2_tokenization import load_training_tokenizer
 
 
 def fail(message: str) -> None:
@@ -66,6 +66,28 @@ def validate_split(
             generation = row.get("target_generation")
             if not isinstance(prompt_meta, dict) or not isinstance(generation, dict):
                 fail(f"row omits provenance at {path}:{line_number}")
+            tokenization = prompt_meta.get("tokenization")
+            if (
+                not isinstance(tokenization, dict)
+                or not isinstance(tokenization.get("prompt_tokens"), int)
+                or tokenization["prompt_tokens"] <= 0
+            ):
+                fail(f"prompt tokenization metadata drift at {path}:{line_number}")
+            maximum_prompt_tokens = (
+                contract["dataset"]["maximum_sequence_tokens"]
+                - contract["dataset"]["maximum_target_response_tokens"]
+                - contract["dataset"]["response_template_overhead_tokens"]
+            )
+            if (
+                tokenization.get("mode") != "enable_thinking_false_template_prefix"
+                or tokenization.get("maximum_prompt_tokens") != maximum_prompt_tokens
+                or tokenization["prompt_tokens"] > maximum_prompt_tokens
+            ):
+                fail(f"prompt token budget drift at {path}:{line_number}")
+            for digest_key in ("original_sha256", "effective_sha256", "probe_sha256"):
+                digest = tokenization.get(digest_key)
+                if not isinstance(digest, str) or len(digest) != 64:
+                    fail(f"prompt tokenizer digest drift at {path}:{line_number}")
             prompt_sha = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
             response_sha = hashlib.sha256(response.encode("utf-8")).hexdigest()
             if prompt_meta.get("sha256") != prompt_sha or generation.get("response_sha256") != response_sha:
@@ -87,6 +109,7 @@ def validate_split(
                 "thinking": False,
                 "generated_by_target": True,
                 "temperature": 0.0,
+                "max_tokens": dataset["maximum_target_response_tokens"],
             }
             for key, value in expected_generation.items():
                 if generation.get(key) != value:
@@ -111,6 +134,86 @@ def validate_split(
     }
 
 
+def audit_split_tokens(
+    path: pathlib.Path,
+    split: str,
+    tokenizer,
+    contract: dict[str, Any],
+) -> dict[str, Any]:
+    from nemo_automodel.components.datasets.llm.chat_dataset import ChatDataset
+
+    dataset = ChatDataset(
+        str(path),
+        tokenizer=tokenizer,
+        seq_length=None,
+        padding="do_not_pad",
+        truncation="do_not_truncate",
+        shuffle_seed=None,
+        unshifted=True,
+        mask_reasoning_content=True,
+    )
+    maximum = contract["dataset"]["maximum_sequence_tokens"]
+    block_size = contract["draft"]["block_size"]
+    total_tokens: list[int] = []
+    supervised_tokens: list[int] = []
+    for index in range(len(dataset)):
+        sample = dataset[index]
+        input_ids = sample.get("input_ids")
+        loss_mask = sample.get("loss_mask")
+        if not isinstance(input_ids, list) or not isinstance(loss_mask, list) or len(input_ids) != len(loss_mask):
+            fail(f"tokenizer emitted an invalid sample for {split}:{index + 1}")
+        if len(input_ids) > maximum:
+            fail(f"{split}:{index + 1} has {len(input_ids)} tokens and would be truncated at {maximum}")
+        supervised = [position for position, value in enumerate(loss_mask) if value]
+        if not supervised:
+            fail(f"{split}:{index + 1} has no assistant-supervised tokens")
+        if supervised[0] > maximum - block_size:
+            fail(f"{split}:{index + 1} has no valid DFlash2 anchor before the block boundary")
+        if supervised != list(range(supervised[0], supervised[-1] + 1)):
+            fail(f"{split}:{index + 1} has a non-contiguous assistant loss mask")
+        if any(token_id < 0 or token_id >= contract["target"]["vocab_size"] for token_id in input_ids):
+            fail(f"{split}:{index + 1} contains an out-of-range token ID")
+        total_tokens.append(len(input_ids))
+        supervised_tokens.append(len(supervised))
+    if not total_tokens:
+        fail(f"token audit found no rows in {split}")
+    ordered_total = sorted(total_tokens)
+    ordered_supervised = sorted(supervised_tokens)
+    return {
+        "rows": len(total_tokens),
+        "sequence_tokens": {
+            "minimum": ordered_total[0],
+            "median": ordered_total[len(ordered_total) // 2],
+            "p95": ordered_total[int((len(ordered_total) - 1) * 0.95)],
+            "maximum": ordered_total[-1],
+        },
+        "supervised_tokens": {
+            "minimum": ordered_supervised[0],
+            "median": ordered_supervised[len(ordered_supervised) // 2],
+            "maximum": ordered_supervised[-1],
+        },
+        "truncated_rows": 0,
+        "rows_without_valid_anchor": 0,
+    }
+
+
+def validate_empty_error_ledger(path: pathlib.Path, split: str) -> dict[str, Any]:
+    if not path.is_file():
+        fail(f"missing generation error ledger for {split}: {path}")
+    rows = 0
+    with path.open("r", encoding="utf-8") as handle:
+        for line_number, raw_line in enumerate(handle, 1):
+            if raw_line.strip():
+                rows += 1
+                try:
+                    json.loads(raw_line)
+                except json.JSONDecodeError as exc:
+                    fail(f"invalid generation error ledger at {path}:{line_number}: {exc}")
+    if rows:
+        fail(f"generation error ledger for {split} contains {rows} unresolved errors")
+    return {"file": path.name, "sha256": sha256_file(path), "rows": 0}
+
+
 def write_manifest(path: pathlib.Path, value: dict[str, Any]) -> None:
     if path.exists():
         fail(f"refusing to replace existing manifest: {path}")
@@ -132,6 +235,7 @@ def write_manifest(path: pathlib.Path, value: dict[str, Any]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--contract", type=pathlib.Path, required=True)
+    parser.add_argument("--model-dir", type=pathlib.Path, required=True)
     parser.add_argument("--train", type=pathlib.Path, required=True)
     parser.add_argument("--validation", type=pathlib.Path, required=True)
     parser.add_argument("--manifest", type=pathlib.Path)
@@ -140,9 +244,24 @@ def main() -> None:
 
     contract_path = args.contract.expanduser().resolve()
     contract = load_contract(contract_path)
+    model_dir = args.model_dir.expanduser().resolve()
+    validate_model_metadata(model_dir, contract)
+    tokenizer, tokenizer_contract = load_training_tokenizer(str(model_dir))
     prompt_hashes: set[str] = set()
-    train = validate_split(args.train.expanduser().resolve(), "train", contract, prompt_hashes)
-    validation = validate_split(args.validation.expanduser().resolve(), "validation", contract, prompt_hashes)
+    train_path = args.train.expanduser().resolve()
+    validation_path = args.validation.expanduser().resolve()
+    train = validate_split(train_path, "train", contract, prompt_hashes)
+    validation = validate_split(validation_path, "validation", contract, prompt_hashes)
+    train["token_audit"] = audit_split_tokens(train_path, "train", tokenizer, contract)
+    validation["token_audit"] = audit_split_tokens(
+        validation_path, "validation", tokenizer, contract
+    )
+    error_ledgers = {
+        "train": validate_empty_error_ledger(train_path.with_name("train-errors.jsonl"), "train"),
+        "validation": validate_empty_error_ledger(
+            validation_path.with_name("validation-errors.jsonl"), "validation"
+        ),
+    }
     if not args.allow_smoke_size:
         if train["rows"] < contract["dataset"]["minimum_train_rows"]:
             fail("train split is below the production minimum")
@@ -150,7 +269,7 @@ def main() -> None:
             fail("validation split is below the production minimum")
     manifest = {
         "schema_version": 1,
-        "schema": MANIFEST_SCHEMA,
+        "schema": DATASET_MANIFEST_SCHEMA,
         "contract": {
             "id": contract["id"],
             "path": str(contract_path),
@@ -160,12 +279,16 @@ def main() -> None:
             "model_id": contract["target"]["model_id"],
             "revision": contract["target"]["revision"],
         },
+        "tokenizer": tokenizer_contract,
         "prompt_source": {
             "dataset": contract["dataset"]["prompt_source"],
             "revision": contract["dataset"]["prompt_source_revision"],
             "license": contract["dataset"]["prompt_source_license"],
+            "file": contract["dataset"]["prompt_source_file"],
+            "file_sha256": contract["dataset"]["prompt_source_file_sha256"],
         },
         "splits": {"train": train, "validation": validation},
+        "generation_errors": error_ledgers,
         "unique_prompt_count": len(prompt_hashes),
     }
     manifest["content_sha256"] = canonical_json_sha256(manifest)
