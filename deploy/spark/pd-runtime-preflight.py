@@ -110,6 +110,25 @@ def validate_transport_environment(contract: dict, worker: dict) -> None:
         fail("WITH_NVIDIA_PEERMEM must be absent on DGX Spark GB10")
     if os.environ.get("SGLANG_HOST_IP") != worker["transfer_address"]:
         fail("SGLANG_HOST_IP must match the selected TCP fabric address")
+    if transport["tensor_parallel_size"] != 1:
+        fail("the reference P/D candidate requires TP1")
+    if transport["inherit_nccl_environment"] is not False:
+        fail("the reference P/D candidate must reject inherited NCCL settings")
+    if transport["nccl_ib_disabled"] is not True:
+        fail("the reference P/D candidate must disable NCCL IB")
+    if os.environ.get("NCCL_IB_DISABLE") != "1":
+        fail("NCCL_IB_DISABLE must be 1 for TP1")
+    collective_interface = transport["tp_collective_socket_interface"]
+    if os.environ.get("NCCL_SOCKET_IFNAME") != collective_interface:
+        fail(f"NCCL_SOCKET_IFNAME must be {collective_interface}")
+    if os.environ.get("GLOO_SOCKET_IFNAME") != collective_interface:
+        fail(f"GLOO_SOCKET_IFNAME must be {collective_interface}")
+    allowed_nccl = {"NCCL_IB_DISABLE", "NCCL_SOCKET_IFNAME"}
+    unexpected_nccl = sorted(
+        name for name in os.environ if name.startswith("NCCL_") and name not in allowed_nccl
+    )
+    if unexpected_nccl:
+        fail(f"unexpected inherited NCCL settings: {unexpected_nccl!r}")
 
 
 def validate_mooncake_tcp_cuda(transfer_engine_type, worker: dict) -> None:

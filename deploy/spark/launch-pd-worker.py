@@ -66,6 +66,13 @@ def main() -> None:
     environment["MOONCAKE_PROTOCOL"] = "tcp"
     environment["MC_FORCE_TCP"] = "1"
     environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"
+    for name in tuple(environment):
+        if name.startswith("NCCL_"):
+            environment.pop(name)
+    environment.pop("GLOO_SOCKET_IFNAME", None)
+    environment["NCCL_IB_DISABLE"] = "1"
+    environment["NCCL_SOCKET_IFNAME"] = transport["tp_collective_socket_interface"]
+    environment["GLOO_SOCKET_IFNAME"] = transport["tp_collective_socket_interface"]
     environment.pop("HOST_IP", None)
     environment.pop("WITH_NVIDIA_PEERMEM", None)
     log_level = os.environ.get("APODEX_LOG_LEVEL", "info").strip().lower()
@@ -114,7 +121,7 @@ def main() -> None:
         "--context-length",
         "262144",
         "--tp-size",
-        "1",
+        str(transport["tensor_parallel_size"]),
         "--mem-fraction-static",
         "0.82",
         "--max-running-requests",
@@ -162,6 +169,9 @@ def main() -> None:
         print(f"SGLANG_HOST_IP={shlex.quote(environment['SGLANG_HOST_IP'])}")
         print(f"MOONCAKE_PROTOCOL={environment['MOONCAKE_PROTOCOL']}")
         print(f"MC_FORCE_TCP={environment['MC_FORCE_TCP']}")
+        print(f"NCCL_IB_DISABLE={environment['NCCL_IB_DISABLE']}")
+        print(f"NCCL_SOCKET_IFNAME={environment['NCCL_SOCKET_IFNAME']}")
+        print(f"GLOO_SOCKET_IFNAME={environment['GLOO_SOCKET_IFNAME']}")
         print(shlex.join(command))
         return
     if os.environ.get("APODEX_ALLOW_PD_BIND") != "1":

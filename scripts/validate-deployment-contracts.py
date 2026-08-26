@@ -199,6 +199,10 @@ require_text(
         'environment["SGLANG_HOST_IP"] = worker["transfer_address"]',
         'environment["MOONCAKE_PROTOCOL"] = "tcp"',
         'environment["MC_FORCE_TCP"] = "1"',
+        'if name.startswith("NCCL_"):',
+        'environment["NCCL_IB_DISABLE"] = "1"',
+        'environment["NCCL_SOCKET_IFNAME"] = transport["tp_collective_socket_interface"]',
+        'environment["GLOO_SOCKET_IFNAME"] = transport["tp_collective_socket_interface"]',
         'environment.pop("WITH_NVIDIA_PEERMEM", None)',
         'environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"',
         'environment["LD_LIBRARY_PATH"] = str(library_dir)',
@@ -307,6 +311,10 @@ require(pd_runtime["transport"]["host_mediated"] is True, "P/D transport must be
 require(pd_runtime["transport"]["gdr_supported"] is False, "GB10 GDR capability drift")
 require(pd_runtime["transport"]["required_kernel_module"] is None, "P/D must not require a kernel module")
 require(pd_runtime["transport"]["staging_buffer"] is False, "homogeneous TP1 must not stage")
+require(pd_runtime["transport"]["tensor_parallel_size"] == 1, "P/D tensor-parallel size drift")
+require(pd_runtime["transport"]["tp_collective_socket_interface"] == "lo", "P/D TP collective interface drift")
+require(pd_runtime["transport"]["inherit_nccl_environment"] is False, "P/D must reject inherited NCCL settings")
+require(pd_runtime["transport"]["nccl_ib_disabled"] is True, "P/D TP1 collectives must disable NCCL IB")
 require(pd_runtime["transport"]["active_transfer_rails_per_worker"] == 1, "P/D active-rail count drift")
 require(pd_runtime["transport"]["aggregate_fabric_rails"] is False, "unproven TCP rail aggregation must stay disabled")
 require(pd_runtime["transport"]["tcp_fallback"] is False, "P/D TCP fallback must fail closed")

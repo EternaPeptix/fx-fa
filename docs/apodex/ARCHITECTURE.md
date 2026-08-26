@@ -245,6 +245,15 @@ disabled. Mooncake's TCP transport is host-mediated and currently uses one
 RoCE IP rail per worker. Dual-rail host-mediated striping is a separate harness
 milestone and must not be claimed by this reference candidate.
 
+The launcher also makes TP1 process collectives independent of ambient cluster
+settings. It removes every inherited `NCCL_*` variable, disables NCCL IB, and
+pins both NCCL and Gloo socket discovery to loopback. Mooncake retains the
+separate `SGLANG_HOST_IP` fabric address. This matters for structured tool
+requests: grammar sampling performs a token-ID collective even at TP1, which
+can lazily initialize NCCL after an ordinary chat request has already passed.
+A stale interface inherited from another cluster service is therefore removed
+before preflight and cannot crash the decoder during the tool-call gate.
+
 The acceptance probe runs on the router host and fail-closes on a hidden path
 MTU mismatch before contacting the model endpoint. For every remote worker and
 both configured rails, it resolves the live route and source interface, reads

@@ -76,13 +76,16 @@
     "metadata": "P2PHANDSHAKE",
     "staging_buffer": false,
     "tensor_parallel_size": 1,
+    "tp_collective_socket_interface": "lo",
+    "inherit_nccl_environment": false,
+    "nccl_ib_disabled": true,
     "active_transfer_rails_per_worker": 1,
     "aggregate_fabric_rails": false,
     "tcp_fallback": false
   },
   "promotion_blockers": [
     "The overlay extends a source-hashed host SGLang runtime; it is not yet an immutable container image.",
-    "Every worker must pass the CUDA-over-TCP registration probe, model startup, live route-MTU fabric probe, router registration, and end-to-end P/D generation proof.",
+    "Every worker must pass the CUDA-over-TCP registration probe, model startup, live route-MTU fabric probe, router registration, deterministic chat, and structured-tool P/D generation proof.",
     "The current Mooncake TCP candidate uses one RoCE IP rail per worker; dual-rail host-mediated striping remains a separate harness milestone.",
     "The first P/D gate is native 262,144-token serial decode; YaRN and speculative decode are promoted separately."
   ]
