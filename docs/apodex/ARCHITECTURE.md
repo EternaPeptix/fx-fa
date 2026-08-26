@@ -245,11 +245,22 @@ disabled. Mooncake's TCP transport is host-mediated and currently uses one
 RoCE IP rail per worker. Dual-rail host-mediated striping is a separate harness
 milestone and must not be claimed by this reference candidate.
 
+The acceptance probe runs on the router host and fail-closes on a hidden path
+MTU mismatch before contacting the model endpoint. For every remote worker and
+both configured rails, it resolves the live route and source interface, reads
+that interface's current MTU, and sends unfragmented IPv4 echo packets at the
+same frame size. The topology requires at least a 1500-byte route. This catches
+links which advertise MTU 9000 locally while an intermediate switch path drops
+jumbo frames. Lowering a source interface to 1500 is a valid temporary TCP
+workaround because new connections negotiate the matching MSS; restoring MTU
+9000 remains blocked until the complete path carries 9000-byte frames.
+
 The first live gate deliberately keeps target decoding serial, native context,
 one request per worker, radix caching off, and overlap scheduling off. The
 SGLang model gateway binds to Spark five's management address and registers all
 two prefill and three decode endpoints, with the explicit prefill bootstrap
-port. `probe-pd.py` requires the router to report exactly those five healthy
+port. `probe-pd.py` first proves the router host's live MTU on both rails to
+every remote worker, requires the router to report exactly those five healthy
 workers, then reuses the exact-repeat and structured-tool endpoint checks. A
 successful routed completion is the first proof that Qwen3.5's full-attention
 KV tensors and recurrent hybrid state crossed the Mooncake path; it does not

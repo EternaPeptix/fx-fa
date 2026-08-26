@@ -227,8 +227,12 @@ require('"--json-log"' not in (ROOT / "deploy/spark/launch-pd-router.py").read_t
 require_text(
     "deploy/spark/probe-pd.py",
     [
+        '["ip", "-j", "route", "get", address]',
+        '"-M",',
+        '"do",',
         'request_json(args.base_url, "/workers"',
         'str(script_dir / "probe-reference.py")',
+        '"fabric_checks"',
         '"prefill_workers"',
         '"decode_workers"',
     ],
@@ -312,6 +316,7 @@ for digest_value in pd_runtime["sglang_source_sha256"].values():
 require(pd_topology["model_revision"] == REVISION, "P/D topology revision drift")
 require(pd_topology["transfer_backend"] == "mooncake_tcp", "P/D topology backend drift")
 require(pd_topology["transfer_protocol"] == "tcp", "P/D topology protocol drift")
+require(pd_topology["minimum_transfer_mtu"] == 1500, "P/D minimum transfer MTU drift")
 workers = pd_topology["workers"]
 require(len(workers) == 5, "P/D topology must contain five Spark workers")
 require(sum(worker["role"] == "prefill" for worker in workers) == 2, "P/D topology must contain two prefill workers")
@@ -323,6 +328,16 @@ for worker in workers:
     require(worker["transfer_address"] == worker["rail_addresses"][0], f"P/D transfer rail drift: {worker['node_id']}")
     require(worker["rdma_devices"] == ["rocep1s0f0", "roceP2p1s0f0"], f"P/D RDMA devices drift: {worker['node_id']}")
 require(pd_topology["router"]["node_id"] == "spark-five", "P/D router host drift")
+
+pd_probe = runpy.run_path(str(ROOT / "deploy/spark/probe-pd.py"))
+fabric_targets = pd_probe["fabric_targets"](pd_topology)
+require(len(fabric_targets) == 8, "P/D fabric probe must cover two rails to four remote workers")
+require(
+    {target["node_id"] for target in fabric_targets} == {worker["node_id"] for worker in workers if worker["node_id"] != "spark-five"},
+    "P/D fabric probe target set drift",
+)
+require(all(target["expected_source_address"].endswith(".16") for target in fabric_targets), "P/D fabric probe source drift")
+require(pd_probe["route_mtu"]({"metrics": {"mtu": 1500}}, 9000) == 1500, "P/D route MTU cap drift")
 
 pd_lock = (ROOT / "deploy/spark/pd-requirements.lock").read_text(encoding="utf-8")
 for package, version in (

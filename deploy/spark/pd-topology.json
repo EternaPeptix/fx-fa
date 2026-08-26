@@ -6,6 +6,7 @@
   "served_model_name": "apodex-1.1-mini-62583b-pd",
   "transfer_backend": "mooncake_tcp",
   "transfer_protocol": "tcp",
+  "minimum_transfer_mtu": 1500,
   "worker_port": 18080,
   "bootstrap_port": 18998,
   "router": {
