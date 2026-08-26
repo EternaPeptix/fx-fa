@@ -76,7 +76,6 @@ def main() -> None:
             "5",
             "--log-level",
             "info",
-            "--json-log",
         ]
     )
 

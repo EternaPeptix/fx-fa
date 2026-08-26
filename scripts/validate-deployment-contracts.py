@@ -210,6 +210,7 @@ require_text(
         "APODEX_ALLOW_PD_BIND",
     ],
 )
+require('"--json-log"' not in (ROOT / "deploy/spark/launch-pd-router.py").read_text(encoding="utf-8"), "router 0.3.2 does not support --json-log")
 require_text(
     "deploy/spark/probe-pd.py",
     [
