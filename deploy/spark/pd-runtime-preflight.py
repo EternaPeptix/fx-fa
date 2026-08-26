@@ -182,6 +182,9 @@ def main() -> None:
 
     worker = None
     if len(sys.argv) == 5:
+        required_module = contract["transport"]["required_kernel_module"]
+        if not (pathlib.Path("/sys/module") / required_module).is_dir():
+            fail(f"required GPU Direct module is not loaded: {required_module}")
         worker = validate_network(pathlib.Path(sys.argv[3]).resolve(), sys.argv[4])
 
     print(

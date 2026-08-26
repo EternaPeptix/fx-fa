@@ -58,6 +58,7 @@ def main() -> None:
     environment["PATH"] = f"{ninja_path.parent}:{environment.get('PATH', '')}"
     environment["SGLANG_HOST_IP"] = worker["transfer_address"]
     environment["MOONCAKE_PROTOCOL"] = "rdma"
+    environment["WITH_NVIDIA_PEERMEM"] = "1"
     environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"
     environment.pop("HOST_IP", None)
     environment.pop("MC_FORCE_TCP", None)

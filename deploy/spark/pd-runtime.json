@@ -68,6 +68,8 @@
   "transport": {
     "backend": "mooncake",
     "protocol": "rdma",
+    "gpu_memory_registration": "nvidia_peermem",
+    "required_kernel_module": "nvidia_peermem",
     "metadata": "P2PHANDSHAKE",
     "staging_buffer": false,
     "tensor_parallel_size": 1,

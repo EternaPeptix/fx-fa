@@ -153,6 +153,15 @@ require_text(
     ],
 )
 require_text(
+    "deploy/spark/enable-gdr.sh",
+    [
+        "modinfo -n",
+        "modprobe",
+        "/etc/modules-load.d/apodex-nvidia-peermem.conf",
+        "refusing to replace unexpected configuration",
+    ],
+)
+require_text(
     "deploy/spark/install-pd-runtime.sh",
     [
         "--require-hashes",
@@ -189,6 +198,7 @@ require_text(
     [
         'environment["SGLANG_HOST_IP"] = worker["transfer_address"]',
         'environment["MOONCAKE_PROTOCOL"] = "rdma"',
+        'environment["WITH_NVIDIA_PEERMEM"] = "1"',
         'environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"',
         'environment["LD_LIBRARY_PATH"] = str(library_dir)',
         'environment["PATH"] = f"{ninja_path.parent}:{environment.get(\'PATH\', \'\')}"',
@@ -284,6 +294,8 @@ require(pd_runtime["vendored_debs"]["liburing2"]["version"] == "2.5-1build1", "l
 require(pd_runtime["vendored_debs"]["liburing2"]["sha256"] == "eb386221b1c7a1480c0abdbc8ddb989297a362e3768e4fb541df06757b37929d", "liburing2 digest drift")
 require(pd_runtime["transport"]["backend"] == "mooncake", "P/D backend drift")
 require(pd_runtime["transport"]["protocol"] == "rdma", "P/D protocol drift")
+require(pd_runtime["transport"]["gpu_memory_registration"] == "nvidia_peermem", "P/D GPU registration drift")
+require(pd_runtime["transport"]["required_kernel_module"] == "nvidia_peermem", "P/D kernel-module drift")
 require(pd_runtime["transport"]["staging_buffer"] is False, "homogeneous TP1 must not stage")
 require(pd_runtime["transport"]["tcp_fallback"] is False, "P/D TCP fallback must fail closed")
 for digest_value in pd_runtime["sglang_source_sha256"].values():
@@ -383,6 +395,7 @@ executables = [
     "deploy/spark/bench-decode.py",
     "deploy/spark/checkpoint-preflight.sh",
     "deploy/spark/compare-decode.py",
+    "deploy/spark/enable-gdr.sh",
     "deploy/spark/fetch-checkpoint.sh",
     "deploy/spark/launch-yarn.py",
     "deploy/spark/install-pd-runtime.sh",
