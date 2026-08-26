@@ -76,6 +76,10 @@ def validate_split(
                 fail(f"prompt dataset drift at {path}:{line_number}")
             if source.get("revision") != dataset["prompt_source_revision"] or source.get("license") != dataset["prompt_source_license"]:
                 fail(f"prompt source revision/license drift at {path}:{line_number}")
+            if source.get("file") != dataset["prompt_source_file"]:
+                fail(f"prompt source file drift at {path}:{line_number}")
+            if source.get("file_sha256") != dataset["prompt_source_file_sha256"]:
+                fail(f"prompt source file digest drift at {path}:{line_number}")
             expected_generation = {
                 "model_id": contract["target"]["model_id"],
                 "served_model_id": contract["target"]["served_model_id"],

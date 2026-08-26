@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select deterministic, deduplicated DFlash2 prompts from Open-PerfectBlend JSONL."""
+"""Select deterministic, deduplicated DFlash2 prompts from pinned Open-PerfectBlend data."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pathlib
 import tempfile
 from typing import Any
 
-from dflash2_contract import load_contract
+from dflash2_contract import load_contract, sha256_file
 
 
 def fail(message: str) -> None:
@@ -40,6 +40,34 @@ def first_user_prompt(row: dict[str, Any]) -> str | None:
 def selection_key(seed: int, source_row: int, prompt: str) -> str:
     value = f"{seed}\x00{source_row}\x00{prompt}".encode("utf-8")
     return hashlib.sha256(value).hexdigest()
+
+
+def iter_source_rows(path: pathlib.Path, scan_rows: int):
+    """Yield source rows from the pinned Parquet shard or a JSONL fixture."""
+    if path.suffix.lower() == ".parquet":
+        try:
+            import pyarrow.parquet as parquet
+        except ImportError as exc:
+            fail(f"reading Parquet requires pyarrow in the qualified runtime: {exc}")
+        emitted = 0
+        source = parquet.ParquetFile(path)
+        for batch in source.iter_batches(batch_size=2048, columns=["conversations", "source"]):
+            for row in batch.to_pylist():
+                if emitted >= scan_rows:
+                    return
+                yield emitted, row
+                emitted += 1
+        return
+
+    with path.open("r", encoding="utf-8") as handle:
+        for source_row, raw_line in enumerate(handle):
+            if source_row >= scan_rows:
+                return
+            try:
+                row = json.loads(raw_line)
+            except json.JSONDecodeError as exc:
+                fail(f"invalid JSON at source row {source_row}: {exc}")
+            yield source_row, row
 
 
 def atomic_write_jsonl(path: pathlib.Path, rows: list[dict[str, Any]]) -> None:
@@ -77,6 +105,13 @@ def main() -> None:
     input_path = args.input.expanduser().resolve()
     if not input_path.is_file():
         fail(f"input does not exist: {input_path}")
+    dataset_contract = contract["dataset"]
+    expected_source_file = pathlib.PurePosixPath(dataset_contract["prompt_source_file"])
+    if input_path.name != expected_source_file.name:
+        fail(f"source filename drift: {input_path.name} != {expected_source_file.name}")
+    input_sha256 = sha256_file(input_path)
+    if input_sha256 != dataset_contract["prompt_source_file_sha256"]:
+        fail("source shard digest drift")
     required = args.train_rows + args.validation_rows
     if min(args.train_rows, args.validation_rows, args.scan_rows, args.maximum_prompt_characters) <= 0:
         fail("row counts, scan rows, and maximum prompt characters must be positive")
@@ -86,43 +121,38 @@ def main() -> None:
     candidates: list[tuple[str, dict[str, Any]]] = []
     prompt_hashes: set[str] = set()
     scanned_rows = 0
-    with input_path.open("r", encoding="utf-8") as handle:
-        for source_row, raw_line in enumerate(handle):
-            if source_row >= args.scan_rows:
-                break
-            scanned_rows += 1
-            try:
-                row = json.loads(raw_line)
-            except json.JSONDecodeError as exc:
-                fail(f"invalid JSON at source row {source_row}: {exc}")
-            if not isinstance(row, dict):
-                continue
-            prompt = first_user_prompt(row)
-            if prompt is None or len(prompt) > args.maximum_prompt_characters:
-                continue
-            prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
-            if prompt_sha256 in prompt_hashes:
-                continue
-            prompt_hashes.add(prompt_sha256)
-            key = selection_key(args.seed, source_row, prompt)
-            candidates.append(
-                (
-                    key,
-                    {
-                        "prompt_id": f"open-perfectblend-{source_row}-{prompt_sha256[:16]}",
-                        "prompt": prompt,
-                        "prompt_sha256": prompt_sha256,
-                        "source": {
-                            "dataset": contract["dataset"]["prompt_source"],
-                            "revision": contract["dataset"]["prompt_source_revision"],
-                            "license": contract["dataset"]["prompt_source_license"],
-                            "row": source_row,
-                            "mixture_source": row.get("source"),
-                        },
-                        "selection": {"seed": args.seed, "key": key},
+    for source_row, row in iter_source_rows(input_path, args.scan_rows):
+        scanned_rows += 1
+        if not isinstance(row, dict):
+            continue
+        prompt = first_user_prompt(row)
+        if prompt is None or len(prompt) > args.maximum_prompt_characters:
+            continue
+        prompt_sha256 = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
+        if prompt_sha256 in prompt_hashes:
+            continue
+        prompt_hashes.add(prompt_sha256)
+        key = selection_key(args.seed, source_row, prompt)
+        candidates.append(
+            (
+                key,
+                {
+                    "prompt_id": f"open-perfectblend-{source_row}-{prompt_sha256[:16]}",
+                    "prompt": prompt,
+                    "prompt_sha256": prompt_sha256,
+                    "source": {
+                        "dataset": dataset_contract["prompt_source"],
+                        "revision": dataset_contract["prompt_source_revision"],
+                        "license": dataset_contract["prompt_source_license"],
+                        "file": dataset_contract["prompt_source_file"],
+                        "file_sha256": input_sha256,
+                        "row": source_row,
+                        "mixture_source": row.get("source"),
                     },
-                )
+                    "selection": {"seed": args.seed, "key": key},
+                },
             )
+        )
     if len(candidates) < required:
         fail(f"only {len(candidates)} eligible unique prompts; need {required}")
     selected = [row for _, row in sorted(candidates, key=lambda item: item[0])[:required]]

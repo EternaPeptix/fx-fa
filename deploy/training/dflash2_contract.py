@@ -99,6 +99,11 @@ def validate_contract(contract: dict[str, Any]) -> None:
     dataset = contract.get("dataset")
     if not isinstance(dataset, dict) or dataset.get("schema") != DATASET_SCHEMA:
         fail("dataset contract drift")
+    if dataset.get("prompt_source_file") != "data/train-00000-of-00006.parquet":
+        fail("prompt source file drift")
+    source_digest = dataset.get("prompt_source_file_sha256")
+    if not isinstance(source_digest, str) or len(source_digest) != 64:
+        fail("prompt source file digest drift")
     if not dataset.get("target_regenerated_responses") or dataset.get("thinking") is not False:
         fail("dataset must use non-thinking target-regenerated responses")
     training = contract.get("training")

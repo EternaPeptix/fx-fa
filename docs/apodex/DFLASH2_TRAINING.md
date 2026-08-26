@@ -25,16 +25,23 @@ expected workaround seam. Drift fails before target allocation.
 
 ## 2. Select public prompts and regenerate target responses
 
-Use Open-PerfectBlend at the revision pinned in the contract. Export its rows
-to JSONL without changing the `conversations` and `source` fields, then select
-an exact deterministic subset:
+Use the first Open-PerfectBlend Parquet shard at the revision and SHA-256 pinned
+in the contract. The selector streams only the first 65,536 rows, ignores every
+source assistant response, and writes an exact deterministic subset:
 
 ```bash
-python3 deploy/training/select-dflash2-prompts.py \
-  --contract training/apodex-dflash2-v1.json \
-  --input /path/to/open-perfectblend-af60f3c.jsonl \
-  --train-output /path/to/prompts/train.jsonl \
-  --validation-output /path/to/prompts/validation.jsonl \
+docker run --rm --user "$(id -u):$(id -g)" \
+  -v /home/jeweled/apodex-reference:/workspace/apodex-reference:ro \
+  -v /home/jeweled/apodex-training/sources/open-perfectblend-af60f3c18201652a83a93f46fcfee1b646ba3df7:/source:ro \
+  -v /home/jeweled/apodex-training/data/apodex-dflash2/prompts:/prompts \
+  -e PYTHONPATH=/workspace/apodex-reference/deploy/training \
+  --entrypoint /opt/venv/bin/python \
+  apodex-dflash2:automodel-6a61cc4-cu132 \
+  /workspace/apodex-reference/deploy/training/select-dflash2-prompts.py \
+  --contract /workspace/apodex-reference/training/apodex-dflash2-v1.json \
+  --input /source/data/train-00000-of-00006.parquet \
+  --train-output /prompts/train.jsonl \
+  --validation-output /prompts/validation.jsonl \
   --scan-rows 65536 \
   --train-rows 4096 \
   --validation-rows 256
@@ -84,10 +91,13 @@ python3 deploy/training/validate-dflash2-data.py \
 
 The host Python is not the production training environment: it has no CUDA
 compiler and no qualified Flash Linear Attention stack. Build the pinned
-container runtime on one Spark while P/D remains live, then run the no-weight
-preflight and tiny CPU/config tests. The runtime must record its base image ID,
-AutoModel revision, adapter digest, Python package inventory, CUDA compiler,
-GPU architecture, and DFlash2 class/config schema.
+container runtime on one Spark while P/D remains live, then run the no-target-
+weight preflight and CUDA qualification probe. The probe binds the exact image
+ID and exercises forward/backward through the production FlexAttention draft,
+dynamic convolution, pairwise selector, and a tiny Qwen3.5 linear-attention
+target path. It records the base image ID, AutoModel revision, adapter digest,
+Python package inventory, GPU architecture, DFlash2 class/config schema,
+gradient norms, and peak allocation.
 
 Only after those pass may a one-Spark maintenance smoke allocate the target.
 The smoke uses SDPA, sequence length 512, eight anchors, one optimizer step,

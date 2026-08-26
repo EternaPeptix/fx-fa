@@ -466,6 +466,15 @@ require(
     "DFlash2 distributed strategy drift",
 )
 require(dflash2_training["dataset"]["prompt_source_license"] == "Apache-2.0", "DFlash2 dataset license drift")
+require(
+    dflash2_training["dataset"]["prompt_source_file"] == "data/train-00000-of-00006.parquet",
+    "DFlash2 prompt source file drift",
+)
+require(
+    dflash2_training["dataset"]["prompt_source_file_sha256"]
+    == "06d223e493c9e3822c7862ae0705c1a0e4705fd21385276917fc8348e7ce7b0f",
+    "DFlash2 prompt source file digest drift",
+)
 require(dflash2_training["dataset"]["target_regenerated_responses"] is True, "DFlash2 target regeneration required")
 require(dflash2_training["promotion"]["requires_exact_greedy_trajectory"] is True, "DFlash2 trajectory gate drift")
 

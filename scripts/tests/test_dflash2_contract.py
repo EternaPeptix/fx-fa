@@ -49,6 +49,8 @@ class DFlash2ContractTest(unittest.TestCase):
                     "dataset": dataset["prompt_source"],
                     "revision": dataset["prompt_source_revision"],
                     "license": dataset["prompt_source_license"],
+                    "file": dataset["prompt_source_file"],
+                    "file_sha256": dataset["prompt_source_file_sha256"],
                     "row": 1,
                 },
             },
@@ -71,6 +73,10 @@ class DFlash2ContractTest(unittest.TestCase):
         self.assertEqual([1, 10, 19, 28, 37], draft["target_layer_ids"])
         self.assertEqual(4096, draft["intermediate_size"])
         self.assertEqual("DFlash2", self.contract["implementation"]["algorithm"])
+        self.assertEqual(
+            "06d223e493c9e3822c7862ae0705c1a0e4705fd21385276917fc8348e7ce7b0f",
+            self.contract["dataset"]["prompt_source_file_sha256"],
+        )
 
         corrupted = copy.deepcopy(self.contract)
         corrupted["draft"]["mask_token_id"] = tokens["pad"]
