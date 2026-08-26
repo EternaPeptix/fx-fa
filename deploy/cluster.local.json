@@ -114,12 +114,8 @@
   ],
   "deployment_gates": [
     {
-      "id": "spark-package-parity",
-      "reason": "Spark 5 still has the reviewed kernel, NCCL, container-toolkit, and fleet package update pending; do not serve until it reaches package parity."
-    },
-    {
-      "id": "spark-post-update-reboots",
-      "reason": "Sparks 1-4 have NVIDIA 580.173.02 userspace installed but are booted on the previous kernel and currently fail NVML with a driver/library mismatch; reboot and verify one node at a time."
+      "id": "runtime-nccl-contract",
+      "reason": "Host libnccl2 2.31.2 is installed on Sparks 3-5 and absent on Sparks 1-2; pin NCCL in the selected container image or establish reviewed host-package parity before host-native execution."
     },
     {
       "id": "reference-endpoints",

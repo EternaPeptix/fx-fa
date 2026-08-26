@@ -30,16 +30,18 @@ starts, stops, or mutates a backend.
   `10.20.2.0/24`.
 - 512S1 and 512S2 expose three direct Thunderbolt IPv4 link-local paths on
   `en3`, `en4`, and `en5`.
-- All inference containers were stopped during inventory. No services were
-  restarted or replaced.
-- Sparks 1-4 have NVIDIA `580.173.02` userspace and kernel `6.17.0-1031`
-  installed, but are still booted on `6.17.0-1026`. NVML reports a
-  driver/library mismatch until each host completes a staged reboot.
-- Spark 5 is healthy on the older `6.17.0-1026` package set, but still has the
-  `6.17.0-1031` kernel, NCCL `2.31.2`, container toolkit `1.20.0`, and the rest
-  of the reviewed fleet update pending.
-- Serving remains disabled until Spark 5 reaches package parity and every
-  Spark passes post-reboot GPU, Docker, RoCE, and generation checks.
+- Sparks 1-5 are booted on kernel `6.17.0-1031-nvidia` with matching NVIDIA
+  driver and kernel module `580.173.02`, container toolkit `1.20.0`, no pending
+  distribution upgrades, and no reboot-required marker.
+- Every Spark reports a healthy GB10, active Docker, two RDMA links in
+  `ACTIVE/LINK_UP`, and successful reachability to every peer over both RoCE
+  rails. No inference container restarted during maintenance.
+- Host `libnccl2` `2.31.2` is installed on Sparks 3-5 and absent on Sparks 1-2.
+  A containerized backend must pin its own NCCL; a host-native backend must
+  resolve this package contract before deployment.
+- Serving remains disabled until immutable model/runtime identities and healthy
+  reference endpoints pass startup, warmup, local generation, and LAN
+  generation gates.
 
 ## Safety invariants
 
