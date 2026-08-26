@@ -42,6 +42,22 @@
       "copied_files": []
     },
     {
+      "name": "NVIDIA-NeMo-AutoModel",
+      "url": "https://github.com/NVIDIA-NeMo/Automodel",
+      "revision": "6a61cc4186fa75fecc3a59df0c8a268664ae64e0",
+      "license": "Apache-2.0",
+      "relationship": "dflash2-training-runtime",
+      "copied_files": []
+    },
+    {
+      "name": "Open-PerfectBlend",
+      "url": "https://huggingface.co/datasets/mlabonne/open-perfectblend",
+      "revision": "af60f3c18201652a83a93f46fcfee1b646ba3df7",
+      "license": "Apache-2.0",
+      "relationship": "dflash2-prompt-source",
+      "copied_files": []
+    },
+    {
       "name": "Kimi-K3-MLX-experiment",
       "url": "https://github.com/EternaPeptix/mlx-lm",
       "revision": "509554d577a9de737d9904adec119ff9d8404adb",

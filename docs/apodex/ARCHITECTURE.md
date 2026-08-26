@@ -235,6 +235,59 @@ end-to-end speed gates. The Spark target trainer separately requires a pinned
 CUDA linear-attention fast path; the stock Transformers fallback is a
 correctness bring-up path, not a production-speed claim.
 
+## DFlash2 training boundary
+
+`training/apodex-dflash2-v1.json` defines DFlash2 as a distinct candidate, not
+an alias for native MTP, regular DSpark, or the still-unimplemented DSpark 2 ABI
+kind. The target remains the exact frozen Apodex revision. NVIDIA NeMo
+AutoModel supplies the one-pass block-parallel DFlash2 backbone, two-tap
+in-block dynamic convolutions, pairwise top-k path selector, decay-weighted
+block loss, and selector loss. The source revision and the revision that first
+introduced DFlash2 are both pinned.
+
+Apodex is a Qwen3.5-MoE target whose config does not declare the dense
+`intermediate_size` expected by a Qwen3-shaped drafter. The harness therefore
+uses a narrow adapter rather than inheriting a library default: five draft
+layers at hidden width 2048, dense FFN width 4096, 16 query heads, four KV
+heads, and head dimension 128. Target layers `[1, 10, 19, 28, 37]` are captured
+as draft context. Eight tokens are proposed per block, and the draft reads at
+most 2048 target-context tokens.
+
+The deployed embedding table has 248,320 rows, but the pinned tokenizer only
+assigns IDs through 248069. ID 248070 is therefore reserved as the DFlash2 mask
+row. It is neither the target's EOS token (248046) nor its pad/end-of-text token
+(248044). Every model preflight rehashes the five target metadata files,
+reconstructs the occupied tokenizer ID set, and rejects the run if that mask ID
+becomes assigned.
+
+The current pinned AutoModel tree contains a later Kimi-K3 registry refactor
+that assigns a legacy per-family config builder to Qwen targets. That bypasses
+AutoModel's own tested Qwen3.5 projection path. The local adapter restores the
+Qwen path only; Kimi retains its MLA-specific builder. It also rejects leaked
+hybrid target fields and asserts the complete saved draft shape before any
+target allocation. This workaround is bound by the harness revision and must
+be removed, not silently retained, once the pinned upstream source fixes the
+registry path.
+
+Training rows use only public Apache-2.0 Open-PerfectBlend prompts at a pinned
+revision. Source assistant responses are discarded. The live pinned Apodex
+endpoint regenerates one non-thinking, temperature-zero assistant response per
+prompt, and every row records prompt, response, source, target, and generation
+digests. Train and validation prompts are disjoint. The five-Spark production
+shape is pure data parallelism for the drafter: each Spark holds one frozen
+target replica, while only draft gradients participate in DDP. It reuses the
+same measured socket-collective rail gate as native MTP and never stops a live
+worker implicitly.
+
+Kimi-specific Metal MLA and quantized expert kernels do not match this BF16
+Qwen3-shaped CUDA draft. The architecture-neutral pieces do carry over:
+transactional target-cache snapshot/commit/rollback, batched target
+verification, and paired serial benchmarking. Those lifecycle rules remain
+mandatory for the eventual serving adapter. A trained checkpoint stays
+unpromoted until an exact serving runtime rebuilds DFlash2, preserves every
+Qwen3.5 hybrid cache component, and passes greedy trajectory, acceptance,
+speed, structured-tool, native-context, and YaRN-context gates.
+
 ## YaRN profile overlays
 
 The files under `profiles/apodex-1.1-mini` are declarative and never replace

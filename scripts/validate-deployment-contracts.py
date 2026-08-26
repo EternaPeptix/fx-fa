@@ -39,6 +39,7 @@ pd_runtime = load_json("deploy/spark/pd-runtime.json")
 pd_topology = load_json("deploy/spark/pd-topology.json")
 mtp_training = load_json("training/apodex-native-mtp-v1.json")
 mtp_topology = load_json("deploy/training/native-mtp-topology-v1.json")
+dflash2_training = load_json("training/apodex-dflash2-v1.json")
 for name, contract in (("spark", spark), ("mac", mac)):
     model = contract["model"]
     require(model["id"] == MODEL_ID, f"{name} model id drift")
@@ -411,6 +412,16 @@ require(sources["mlx-lm"]["revision"] == "ed1fca4cef15a824c5f1702c80f70b4cffc8e4
 require(sources["sglang"]["revision"] == "0b3bb0cbe31873994c9f989fddfe2f87ca839fdd", "SGLang provenance drift")
 require(sources["DeepSpec"]["revision"] == "005e03b81cec38b7da6399833d609ee89a2587f2", "DeepSpec provenance drift")
 require(sources["DeepSpec"]["copied_files"] == [], "DeepSpec code must not be copied implicitly")
+require(
+    sources["NVIDIA-NeMo-AutoModel"]["revision"] == "6a61cc4186fa75fecc3a59df0c8a268664ae64e0",
+    "NeMo AutoModel provenance drift",
+)
+require(sources["NVIDIA-NeMo-AutoModel"]["copied_files"] == [], "AutoModel code must not be copied implicitly")
+require(
+    sources["Open-PerfectBlend"]["revision"] == "af60f3c18201652a83a93f46fcfee1b646ba3df7",
+    "Open-PerfectBlend provenance drift",
+)
+require(sources["Open-PerfectBlend"]["license"] == "Apache-2.0", "DFlash2 prompt source license drift")
 require(sources["Kimi-K3-MLX-experiment"]["revision"] == "509554d577a9de737d9904adec119ff9d8404adb", "Kimi K3 kernel provenance drift")
 require(sources["Kimi-K3-MLX-experiment"]["copied_files"] == [], "incompatible Kimi K3 kernels must not be copied")
 
@@ -432,6 +443,81 @@ require(mtp_training["related_tracks"]["regular_dspark"]["status"] == "design_re
 require(mtp_training["kernel_reuse"]["fused_expert_kernel"].startswith("not_compatible"), "Kimi fused kernel must fail closed")
 require(mtp_training["kernel_reuse"]["cuda_target_training_fast_path"].startswith("requires_separate"), "CUDA training fast path must remain unqualified")
 require(mtp_training["promotion"]["requires_exact_greedy_trajectory"] is True, "MTP trajectory gate drift")
+
+require(dflash2_training["schema_version"] == 1, "DFlash2 training schema drift")
+require(dflash2_training["id"] == "apodex-dflash2-v1", "DFlash2 contract identity drift")
+require(dflash2_training["status"] == "production_training_approved", "DFlash2 approval status drift")
+require(dflash2_training["target"]["model_id"] == MODEL_ID, "DFlash2 target model drift")
+require(dflash2_training["target"]["revision"] == REVISION, "DFlash2 target revision drift")
+require(dflash2_training["implementation"]["algorithm"] == "DFlash2", "DFlash2 algorithm drift")
+require(
+    dflash2_training["implementation"]["source_revision"] == "6a61cc4186fa75fecc3a59df0c8a268664ae64e0",
+    "DFlash2 AutoModel source drift",
+)
+require(dflash2_training["implementation"]["upstream_qwen_registry_workaround"] is True, "DFlash2 registry seam must stay explicit")
+require(dflash2_training["draft"]["mask_token_id"] == 248070, "DFlash2 mask token drift")
+require(dflash2_training["target"]["token_ids"]["highest_assigned"] == 248069, "DFlash2 tokenizer occupancy drift")
+require(dflash2_training["draft"]["target_layer_ids"] == [1, 10, 19, 28, 37], "DFlash2 target layers drift")
+require(dflash2_training["draft"]["intermediate_size"] == 4096, "DFlash2 draft FFN drift")
+require(dflash2_training["draft"]["block_size"] == 8, "DFlash2 block size drift")
+require(dflash2_training["training"]["world_size"] == 5, "DFlash2 world size drift")
+require(
+    dflash2_training["training"]["strategy"] == "one_frozen_target_replica_per_spark_ddp_drafter_only",
+    "DFlash2 distributed strategy drift",
+)
+require(dflash2_training["dataset"]["prompt_source_license"] == "Apache-2.0", "DFlash2 dataset license drift")
+require(dflash2_training["dataset"]["target_regenerated_responses"] is True, "DFlash2 target regeneration required")
+require(dflash2_training["promotion"]["requires_exact_greedy_trajectory"] is True, "DFlash2 trajectory gate drift")
+
+require_text(
+    "deploy/training/apodex_dflash2_recipe.py",
+    [
+        "_restore_tested_qwen_config_path",
+        "dataclasses.replace(spec, build_draft_config=None)",
+        "draft_intermediate_size",
+        "Qwen3DFlash2DraftModel",
+        "APODEX_NEMO_AUTOMODEL_REVISION",
+    ],
+)
+require_text(
+    "deploy/training/generate-dflash2-data.py",
+    [
+        '"chat_template_kwargs": {"enable_thinking": False}',
+        '"temperature": 0.0',
+        '"generated_by_target": True',
+        '"/v1/models"',
+        '"/v1/chat/completions"',
+    ],
+)
+require_text(
+    "deploy/training/validate-dflash2-data.py",
+    [
+        "prompt overlap across splits",
+        "target generation drift",
+        "minimum_train_rows",
+        "minimum_validation_rows",
+    ],
+)
+require_text(
+    "deploy/training/preflight-dflash2.py",
+    [
+        "pass_no_weight_allocation",
+        "build_draft_config=build_qwen3_dflash_draft_config",
+        "validate_model_metadata",
+    ],
+)
+require_text(
+    "deploy/training/Dockerfile.dflash2",
+    [
+        "causal-conv1d==1.6.0",
+        '"/opt/nemo-automodel"',
+        "--no-cache-dir --no-deps",
+        "m.version('nvidia-cutlass-dsl-libs-cu13') == '4.5.2'",
+        "m.version('quack-kernels') == '0.5.0'",
+        "APODEX_NEMO_AUTOMODEL_REVISION",
+        "TORCH_CUDA_ARCH_LIST=12.0",
+    ],
+)
 
 require(
     mtp_topology["schema"] == "apodex-native-mtp-training-topology-v1",
@@ -621,6 +707,12 @@ executables = [
     "deploy/mac/runtime-preflight.py",
     "deploy/mac/serve-checkpoint.py",
     "deploy/training/materialize-native-mtp.py",
+    "deploy/training/build-dflash2-runtime.sh",
+    "deploy/training/generate-dflash2-data.py",
+    "deploy/training/preflight-dflash2.py",
+    "deploy/training/probe-dflash2-runtime.py",
+    "deploy/training/select-dflash2-prompts.py",
+    "deploy/training/validate-dflash2-data.py",
     "deploy/training/bench-native-mtp-collective.py",
     "deploy/training/launch-native-mtp-rank.py",
     "deploy/training/preflight-materialized-native-mtp.py",
