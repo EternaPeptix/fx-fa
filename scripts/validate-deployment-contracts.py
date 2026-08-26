@@ -82,6 +82,14 @@ require_text(
         "--tool-call-parser qwen3_coder",
     ],
 )
+require_text(
+    "deploy/spark/probe-reference.py",
+    [
+        '"chat_template_kwargs": {"enable_thinking": False}',
+        '"tool_choice": "required"',
+    ],
+)
+require(spark["launch_contract"]["chat_template_kwargs"] == {"enable_thinking": False}, "Spark thinking-mode contract drift")
 mtp = spark["native_mtp_contract"]
 require_text(
     "deploy/spark/launch-native-mtp.sh",

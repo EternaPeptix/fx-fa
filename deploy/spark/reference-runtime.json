@@ -57,6 +57,7 @@
     "overlap_schedule": false,
     "speculative_decoding": false,
     "fused_qk_norm_rope": false,
+    "chat_template_kwargs": {"enable_thinking": false},
     "yarn": false
   },
   "native_mtp_contract": {

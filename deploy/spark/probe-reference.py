@@ -114,6 +114,7 @@ def main() -> None:
         "temperature": 0,
         "max_tokens": 128,
         "seed": 62583,
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     first, first_seconds, first_hash = request(
         base_url, "/v1/chat/completions", serial_payload, args.timeout
@@ -163,6 +164,7 @@ def main() -> None:
         "temperature": 0,
         "max_tokens": 256,
         "seed": 62583,
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     tool_response, elapsed, response_hash = request(
         base_url, "/v1/chat/completions", tool_payload, args.timeout

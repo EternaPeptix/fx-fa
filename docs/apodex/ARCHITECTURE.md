@@ -99,7 +99,10 @@ measured against the exact serial trajectory with full hybrid-cache rollback.
 `deploy/spark/probe-reference.py` owns the endpoint acceptance checks. It
 requires health and served-model identity, two byte-equivalent serial assistant
 messages from identical greedy requests, and one correctly parsed forced tool
-call. Its optional native-context probe sends an exact token-ID count through
+call. Both chat probes explicitly disable the checkpoint's default thinking
+mode through the supported request-level template arguments; otherwise a short
+validation budget can end with reasoning but no committed assistant content.
+Its optional native-context probe sends an exact token-ID count through
 SGLang's native generation endpoint and verifies the server-reported prompt
 length. Receipts contain timings, usage, and response hashes rather than model
 reasoning text.
