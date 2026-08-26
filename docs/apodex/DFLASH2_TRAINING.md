@@ -184,8 +184,11 @@ Each host runs `run-dflash2-rank.py` with its reviewed rank, its engine-local
 image ID, its own node-bound runtime receipt, and common artifact/data/collective receipts. The
 host wrapper independently inspects the Docker image and labels, requires a
 clean committed harness, mounts the target and data read-only, and starts the
-inner `torchrun` rank with host networking/UTS/IPC. It refuses to execute until
-both maintenance-window environment gates are explicitly set. Example shape:
+inner `torchrun` rank with host networking/UTS/IPC. It resolves the host account
+for the numeric UID and propagates matching `USER`/`LOGNAME` values, so Python
+runtime discovery remains valid even when that UID has no entry in the image's
+`/etc/passwd`. It refuses to execute until both maintenance-window environment
+gates are explicitly set. Example shape:
 
 ```bash
 APODEX_TRAINING_MAINTENANCE=1 \

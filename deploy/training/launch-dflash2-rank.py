@@ -6,9 +6,11 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Mapping
 
 from dflash2_contract import (
     NEMO_AUTOMODEL_REVISION,
@@ -113,6 +115,14 @@ def append_override(command: list[str], name: str, value: object) -> None:
     command.extend([f"--{name}", rendered])
 
 
+def require_user_environment(source: Mapping[str, str]) -> str:
+    username = source.get("USER", "")
+    logname = source.get("LOGNAME", "")
+    if username != logname or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}\$?", username):
+        fail("USER and LOGNAME must contain the same valid host user name")
+    return username
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("benchmark", "smoke", "train"), required=True)
@@ -169,6 +179,7 @@ def main() -> None:
     if args.resume and args.mode != "train":
         fail("--resume is only valid for production training")
 
+    username = require_user_environment(os.environ)
     environment = sanitized_environment(os.environ, topology, profile_name)
     environment.update(
         {
@@ -180,6 +191,8 @@ def main() -> None:
             "TRANSFORMERS_OFFLINE": "1",
             "TOKENIZERS_PARALLELISM": "false",
             "PYTHONUNBUFFERED": "1",
+            "USER": username,
+            "LOGNAME": username,
         }
     )
     command = torchrun_prefix(topology, args.node_rank, python)
@@ -262,6 +275,8 @@ def main() -> None:
             "HF_HUB_OFFLINE",
             "TRANSFORMERS_OFFLINE",
             "TOKENIZERS_PARALLELISM",
+            "USER",
+            "LOGNAME",
         }):
             print(f"{key}={shlex.quote(environment[key])}")
         print(shlex.join(command))

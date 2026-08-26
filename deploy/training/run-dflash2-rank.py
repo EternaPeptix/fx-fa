@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import pathlib
+import pwd
 import re
 import shlex
 import subprocess
@@ -91,6 +92,16 @@ def device_groups() -> list[int]:
         except FileNotFoundError:
             continue
     return sorted(groups)
+
+
+def host_username(uid: int) -> str:
+    try:
+        username = pwd.getpwuid(uid).pw_name
+    except KeyError:
+        fail(f"cannot resolve host user name for uid {uid}")
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,63}\$?", username):
+        fail(f"host user name is not safe to propagate: {username!r}")
+    return username
 
 
 def mount(command: list[str], host: pathlib.Path, container: str, read_only: bool) -> None:
@@ -205,6 +216,7 @@ def main() -> None:
 
     uid = os.getuid()
     gid = os.getgid()
+    username = host_username(uid)
     container_receipt_dir = "/training-receipts"
     command = [
         "docker",
@@ -238,6 +250,10 @@ def main() -> None:
         "PYTHONPATH=/workspace/apodex-reference/deploy/training",
         "--env",
         "HOME=/tmp/apodex-home",
+        "--env",
+        f"USER={username}",
+        "--env",
+        f"LOGNAME={username}",
         "--env",
         f"TRITON_CACHE_DIR=/tmp/apodex-triton-rank-{args.node_rank}",
         "--tmpfs",
@@ -340,6 +356,10 @@ def main() -> None:
             "PYTHONPATH=/workspace/apodex-reference/deploy/training",
             "--env",
             "HOME=/tmp/apodex-home",
+            "--env",
+            f"USER={username}",
+            "--env",
+            f"LOGNAME={username}",
             "--tmpfs",
             "/tmp:rw,exec,nosuid,size=4g",
         ]

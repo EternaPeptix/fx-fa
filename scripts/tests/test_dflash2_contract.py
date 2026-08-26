@@ -6,7 +6,9 @@ import pathlib
 import shutil
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -25,6 +27,8 @@ def load_module(name: str, path: pathlib.Path):
 CONTRACT = load_module("dflash2_contract", TRAINING_DIR / "dflash2_contract.py")
 SELECT = load_module("select_dflash2_prompts", TRAINING_DIR / "select-dflash2-prompts.py")
 VALIDATE = load_module("validate_dflash2_data", TRAINING_DIR / "validate-dflash2-data.py")
+RUNNER = load_module("run_dflash2_rank", TRAINING_DIR / "run-dflash2-rank.py")
+LAUNCHER = load_module("launch_dflash2_rank", TRAINING_DIR / "launch-dflash2-rank.py")
 
 
 class DFlash2ContractTest(unittest.TestCase):
@@ -269,8 +273,28 @@ class DFlash2ContractTest(unittest.TestCase):
             "--gpus",
             "all",
             "no-new-privileges",
+            "USER=",
+            "LOGNAME=",
         ):
             self.assertIn(fragment, runner)
+
+    def test_host_identity_is_propagated_without_container_passwd_entry(self) -> None:
+        with mock.patch.object(
+            RUNNER.pwd,
+            "getpwuid",
+            return_value=types.SimpleNamespace(pw_name="jeweled"),
+        ):
+            self.assertEqual("jeweled", RUNNER.host_username(1001))
+        self.assertEqual(
+            "jeweled",
+            LAUNCHER.require_user_environment(
+                {"USER": "jeweled", "LOGNAME": "jeweled"}
+            ),
+        )
+        with self.assertRaises(SystemExit):
+            LAUNCHER.require_user_environment(
+                {"USER": "jeweled", "LOGNAME": "different"}
+            )
 
     def test_packaged_harness_validates_every_runtime_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_value:
