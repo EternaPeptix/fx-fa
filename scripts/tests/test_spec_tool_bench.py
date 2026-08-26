@@ -12,6 +12,35 @@ SPEC.loader.exec_module(BENCH)
 
 
 class SpecToolBenchTest(unittest.TestCase):
+    def test_requests_disable_target_reasoning(self) -> None:
+        call_payload = BENCH.tool_payload("model", BENCH.shadow_messages("value"), 7)
+        self.assertEqual(
+            {"enable_thinking": False}, call_payload["chat_template_kwargs"]
+        )
+        call = {
+            "id": "call-1",
+            "message": {
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [
+                    {
+                        "id": "call-1",
+                        "type": "function",
+                        "function": {
+                            "name": BENCH.TOOL_NAME,
+                            "arguments": "{\"payload\":\"value\"}",
+                        },
+                    }
+                ],
+            },
+        }
+        final_payload = BENCH.final_payload(
+            "model", BENCH.shadow_messages("value"), call, {"sha256": "0" * 64}, 7
+        )
+        self.assertEqual(
+            {"enable_thinking": False}, final_payload["chat_template_kwargs"]
+        )
+
     def test_pure_tool_is_deterministic(self) -> None:
         first = BENCH.execute_tool("payload", 0)
         second = BENCH.execute_tool("payload", 0)

@@ -280,6 +280,7 @@ require_text(
         "programmatic",
         "speculative_hit",
         '"tool_class": "pure_local"',
+        '"chat_template_kwargs": {"enable_thinking": False}',
         '"promotion_status"',
         '"target_padding_units"',
         '"tool_delay_ms"',
