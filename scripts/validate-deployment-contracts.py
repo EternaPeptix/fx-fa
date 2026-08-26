@@ -106,6 +106,8 @@ require_text(
     [
         "APODEX_PROFILE_JSON",
         "APODEX_ALLOW_EXPERIMENTAL_PROFILE",
+        'f"{profile_id}-v2"',
+        'resolved_tokenizer.get("model_max_length")',
         "--context-length",
         "--max-total-tokens",
         "--disable-radix-cache",
@@ -117,6 +119,7 @@ require_text(
     [
         "APODEX_PROFILE_JSON",
         "APODEX_ALLOW_EXPERIMENTAL_PROFILE",
+        'f"{profile_id}-v2"',
         "profile-runtime-preflight.py",
         "--prompt-cache-size",
         "mlx_lm.server",
@@ -138,6 +141,15 @@ require_text(
         "Accept-Ranges",
         "Content-Range",
         "checkpoint manifest must contain exactly 28 files",
+    ],
+)
+require_text(
+    "deploy/mac/probe-context.py",
+    [
+        "target_prompt_tokens",
+        "apply_chat_template",
+        '"max_tokens": 1',
+        'usage.get("prompt_tokens")',
     ],
 )
 
@@ -192,6 +204,11 @@ with tempfile.TemporaryDirectory(prefix="apodex-profile-test-") as temporary_val
         fixture_file.parent.mkdir(parents=True, exist_ok=True)
         if relative == "config.json":
             fixture_file.write_text(json.dumps(fixture_config), encoding="utf-8")
+        elif relative == "tokenizer_config.json":
+            fixture_file.write_text(
+                json.dumps({"model_max_length": NATIVE_CONTEXT, "preserved_tokenizer_field": "yes"}),
+                encoding="utf-8",
+            )
         else:
             fixture_file.write_bytes(b"fixture")
     profile_path = ROOT / "profiles/apodex-1.1-mini/yarn-524k.json"
@@ -212,9 +229,14 @@ with tempfile.TemporaryDirectory(prefix="apodex-profile-test-") as temporary_val
     subprocess.run(materialize_command, check=True, capture_output=True, text=True)
     overlay_config = json.loads((destination / "config.json").read_text(encoding="utf-8"))
     overlay_text = overlay_config["text_config"]
+    overlay_tokenizer = json.loads((destination / "tokenizer_config.json").read_text(encoding="utf-8"))
+    overlay_receipt = json.loads((destination / "APODEX_PROFILE_RECEIPT.json").read_text(encoding="utf-8"))
     require(overlay_text["preserved_fixture_field"] == "yes", "YaRN overlay dropped base text config")
     require(overlay_text["max_position_embeddings"] == 524288, "YaRN overlay context mismatch")
     require(overlay_text["rope_parameters"]["factor"] == 2.0, "YaRN overlay factor mismatch")
+    require(overlay_tokenizer["preserved_tokenizer_field"] == "yes", "YaRN overlay dropped tokenizer config")
+    require(overlay_tokenizer["model_max_length"] == 524288, "YaRN tokenizer context mismatch")
+    require(overlay_receipt["schema_version"] == 2, "YaRN overlay receipt schema drift")
     require(os.path.samefile(destination / "tokenizer.json", source / "tokenizer.json"), "YaRN overlay did not link checkpoint files")
 
 executables = [
@@ -222,6 +244,7 @@ executables = [
     "deploy/mac/launch-reference.sh",
     "deploy/mac/launch-yarn.py",
     "deploy/mac/launch-yarn.sh",
+    "deploy/mac/probe-context.py",
     "deploy/mac/profile-runtime-preflight.py",
     "deploy/mac/probe-reference.py",
     "deploy/mac/runtime-preflight.py",

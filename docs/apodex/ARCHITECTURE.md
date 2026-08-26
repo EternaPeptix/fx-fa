@@ -169,10 +169,12 @@ a performance claim until fresh receipts pass on the staged checkpoint.
 The files under `profiles/apodex-1.1-mini` are declarative and never replace
 the pinned checkpoint config in place. `deploy/spark/materialize-profile.py`
 first requires the native revision directory and all 28 manifest paths. It
-then creates a new, receipt-bound directory containing a resolved `config.json`
-and relative links to the immutable checkpoint files. Existing overlays are
-reused only when the source revision, base/profile/resolved-config hashes, and
-every linked file still match; a mismatch fails without rewriting either tree.
+then creates a new, receipt-bound directory containing resolved `config.json`
+and `tokenizer_config.json` files and relative links to the other immutable
+checkpoint files. The v2 receipt binds both native and resolved metadata
+hashes, so the tokenizer advertises the same context ceiling as the model.
+Existing overlays are reused only when every receipt field and linked file
+still matches; a mismatch fails without rewriting either tree.
 
 `deploy/spark/launch-yarn.py` requires an explicit `APODEX_PROFILE_JSON`. It
 runs the complete checkpoint and runtime preflights before materialization and
@@ -184,8 +186,16 @@ single-request candidates with radix caching and overlap disabled.
 `deploy/mac/launch-yarn.sh` applies the same immutable overlay and opt-in rule
 to the pinned MLX runtime. Before allocating target weights it resolves the
 overlay through the Qwen3.5 MoE class, constructs MLX's `YarnRoPE`, rechecks the
-factor/original-context/mRoPE fields, and revalidates structured tool parsing.
-It remains a target-only, cache-free serial endpoint.
+factor/original-context/mRoPE fields, requires the tokenizer's matching context
+limit, and revalidates structured tool parsing. It remains a target-only,
+cache-free serial endpoint.
+
+`deploy/mac/probe-context.py` constructs a non-secret synthetic chat prompt and
+uses the pinned tokenizer and exact server chat-template arguments to reach a
+requested input-token count. The request emits at most one token and passes
+only if endpoint usage reports the exact precomputed prompt length. Its receipt
+stores counts, timing, usage, and hashes, never the repeated prompt or model
+response text.
 
 Promotion proceeds in order: 524,288; 1,010,000; then the explicitly gated
 1.5M and 2M probes. Successful config parsing or KV allocation is not a pass.

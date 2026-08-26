@@ -60,20 +60,31 @@ def resolved_config(source: pathlib.Path, profile: dict) -> dict:
     return config
 
 
+def resolved_tokenizer_config(source: pathlib.Path, profile: dict) -> dict:
+    tokenizer_config = json.loads((source / "tokenizer_config.json").read_text(encoding="utf-8"))
+    if tokenizer_config.get("model_max_length") != NATIVE_CONTEXT:
+        fail("source tokenizer config is not pinned to the native context")
+    tokenizer_config["model_max_length"] = profile["advertised_max_tokens"]
+    return tokenizer_config
+
+
 def expected_receipt(
     source: pathlib.Path,
     profile_path: pathlib.Path,
     profile: dict,
     config_bytes: bytes,
+    tokenizer_config_bytes: bytes,
 ) -> dict:
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "source_model_dir": str(source),
         "source_revision": REVISION,
         "profile_id": profile["id"],
         "profile_sha256": digest_bytes(profile_path.read_bytes()),
         "base_config_sha256": digest_bytes((source / "config.json").read_bytes()),
         "resolved_config_sha256": digest_bytes(config_bytes),
+        "base_tokenizer_config_sha256": digest_bytes((source / "tokenizer_config.json").read_bytes()),
+        "resolved_tokenizer_config_sha256": digest_bytes(tokenizer_config_bytes),
         "advertised_max_tokens": profile["advertised_max_tokens"],
         "experimental": profile["experimental"],
     }
@@ -112,6 +123,7 @@ def validate_existing(
     expected_files: list[str],
     receipt: dict,
     config_bytes: bytes,
+    tokenizer_config_bytes: bytes,
 ) -> None:
     receipt_path = destination / "APODEX_PROFILE_RECEIPT.json"
     if not receipt_path.is_file():
@@ -121,8 +133,10 @@ def validate_existing(
         fail(f"existing destination receipt differs: {destination}")
     if (destination / "config.json").read_bytes() != config_bytes:
         fail(f"existing destination config differs: {destination}")
+    if (destination / "tokenizer_config.json").read_bytes() != tokenizer_config_bytes:
+        fail(f"existing destination tokenizer config differs: {destination}")
     for relative in expected_files:
-        if relative == "config.json":
+        if relative in ("config.json", "tokenizer_config.json"):
             continue
         destination_file = destination / relative
         source_file = source / relative
@@ -161,9 +175,24 @@ def main() -> None:
 
     config = resolved_config(source, profile)
     config_bytes = canonical_json(config)
-    receipt = expected_receipt(source, profile_path, profile, config_bytes)
+    tokenizer_config = resolved_tokenizer_config(source, profile)
+    tokenizer_config_bytes = canonical_json(tokenizer_config)
+    receipt = expected_receipt(
+        source,
+        profile_path,
+        profile,
+        config_bytes,
+        tokenizer_config_bytes,
+    )
     if destination.exists():
-        validate_existing(destination, source, expected_files, receipt, config_bytes)
+        validate_existing(
+            destination,
+            source,
+            expected_files,
+            receipt,
+            config_bytes,
+            tokenizer_config_bytes,
+        )
         print(
             f"materialize-profile: profile={profile['id']} context={profile['advertised_max_tokens']} "
             f"destination={destination} status=REUSED"
@@ -174,8 +203,9 @@ def main() -> None:
     temporary = pathlib.Path(tempfile.mkdtemp(prefix=destination.name + ".", dir=destination.parent))
     try:
         (temporary / "config.json").write_bytes(config_bytes)
+        (temporary / "tokenizer_config.json").write_bytes(tokenizer_config_bytes)
         for relative in expected_files:
-            if relative == "config.json":
+            if relative in ("config.json", "tokenizer_config.json"):
                 continue
             source_file = source / relative
             destination_file = temporary / relative
@@ -187,7 +217,14 @@ def main() -> None:
         shutil.rmtree(temporary, ignore_errors=True)
         raise
 
-    validate_existing(destination, source, expected_files, receipt, config_bytes)
+    validate_existing(
+        destination,
+        source,
+        expected_files,
+        receipt,
+        config_bytes,
+        tokenizer_config_bytes,
+    )
     print(
         f"materialize-profile: profile={profile['id']} context={profile['advertised_max_tokens']} "
         f"destination={destination} status=CREATED"

@@ -48,6 +48,8 @@ if type(rotary).__name__ != "YarnRoPE":
     fail(f"MLX did not construct YarnRoPE: {type(rotary).__name__}")
 
 tokenizer = load_tokenizer(model_dir)
+if tokenizer.model_max_length != profile.get("advertised_max_tokens"):
+    fail(f"overlay tokenizer context differs: {tokenizer.model_max_length}")
 if not tokenizer.has_tool_calling or tokenizer.tool_parser is None:
     fail("overlay tokenizer lost structured tool parsing")
 if tokenizer.tool_parser.__module__ != "mlx_lm.tool_parsers.qwen3_coder":
@@ -57,5 +59,6 @@ print(
     "profile-runtime-preflight: "
     f"profile={profile['id']} context={text_args.max_position_embeddings} "
     f"factor={rope['factor']} rope={type(rotary).__name__} "
+    f"tokenizer_context={tokenizer.model_max_length} "
     f"tool_parser={tokenizer.tool_parser.__module__} status=OK"
 )

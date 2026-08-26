@@ -72,7 +72,7 @@
   },
   "yarn_contract": {
     "port": 18084,
-    "overlay_format": "apodex-profile-v1",
+    "overlay_format": "apodex-profile-v2",
     "prompt_cache_size": 0,
     "speculative_decoding": false,
     "experimental_profiles_require_opt_in": true

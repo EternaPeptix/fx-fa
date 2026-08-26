@@ -29,7 +29,7 @@ if profile.get("experimental") and os.environ.get("APODEX_ALLOW_EXPERIMENTAL_PRO
 if profile.get("status") not in ("candidate", "experimental"):
     fail("profile is not a YaRN candidate")
 
-overlay_default = model_dir.parent / "profiles" / model_dir.name / str(profile_id)
+overlay_default = model_dir.parent / "profiles" / model_dir.name / f"{profile_id}-v2"
 overlay_dir = pathlib.Path(os.environ.get("APODEX_PROFILE_DIR", str(overlay_default))).resolve()
 manifest_path = repo_root / "provenance/apodex-1.1-mini-62583b.sha256"
 runtime_contract = pathlib.Path(

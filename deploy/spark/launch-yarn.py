@@ -32,7 +32,7 @@ context_length = profile.get("advertised_max_tokens")
 if not isinstance(context_length, int):
     fail("profile has no integer advertised context")
 
-overlay_default = model_dir.parent / "profiles" / model_dir.name / str(profile_id)
+overlay_default = model_dir.parent / "profiles" / model_dir.name / f"{profile_id}-v2"
 overlay_dir = pathlib.Path(os.environ.get("APODEX_PROFILE_DIR", str(overlay_default))).resolve()
 manifest_path = repo_root / "provenance/apodex-1.1-mini-62583b.sha256"
 runtime_contract = pathlib.Path(
@@ -63,6 +63,12 @@ subprocess.run(
     check=True,
     env=environment,
 )
+resolved_config = json.loads((overlay_dir / "config.json").read_text(encoding="utf-8"))
+resolved_tokenizer = json.loads((overlay_dir / "tokenizer_config.json").read_text(encoding="utf-8"))
+if resolved_config.get("text_config", {}).get("max_position_embeddings") != context_length:
+    fail("resolved model context differs from the selected profile")
+if resolved_tokenizer.get("model_max_length") != context_length:
+    fail("resolved tokenizer context differs from the selected profile")
 
 bind_host = os.environ.get("APODEX_BIND_HOST", "127.0.0.1")
 if bind_host != "127.0.0.1" and os.environ.get("APODEX_ALLOW_NONLOCAL_BIND") != "1":
