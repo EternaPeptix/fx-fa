@@ -226,11 +226,24 @@ overlay. The launch environment exposes only that pinned library directory.
 `pd-topology.json` assigns Sparks one and two to prefill and Sparks three
 through five to decode. Each worker serves HTTP only on its management address,
 but `launch-pd-worker.py` explicitly sets `SGLANG_HOST_IP` to that node's first
-RoCE address and supplies both qualified RDMA device names to Mooncake. This is
-mandatory: SGLang's automatic host-IP selection follows the default route and
-would otherwise advertise the Wi-Fi management path. `MOONCAKE_PROTOCOL` is
-pinned to RDMA, TCP forcing is removed from the child environment, and the
-homogeneous TP1 topology disables the heterogeneous staging buffer.
+RoCE address. This is mandatory: SGLang's automatic host-IP selection follows
+the default route and would otherwise advertise the Wi-Fi management path.
+
+DGX Spark's GB10 unified-memory platform does not expose GPUDirect RDMA.
+Although the matching `nvidia_peermem` module is installed, loading it returns
+`Invalid argument`; the first Mooncake RDMA P/D request consequently failed GPU
+memory registration with `Bad address [14]`. The checked-in `enable-gdr.sh` is
+therefore a compatibility guard that makes no system changes. The candidate now
+selects SGLang's explicit `mooncake_tcp` backend, pins `MC_FORCE_TCP=1` and
+`MOONCAKE_PROTOCOL=tcp`, removes peer-memory and HCA requirements, and performs
+a live 4 KiB CUDA registration probe before model allocation. An isolated
+4 MiB GPU-to-GPU transfer from Spark one to Spark three completed over this
+path at 0.14 GB/s; this proves functionality, not production performance.
+
+The homogeneous TP1 topology keeps SGLang's heterogeneous GPU staging buffer
+disabled. Mooncake's TCP transport is host-mediated and currently uses one
+RoCE IP rail per worker. Dual-rail host-mediated striping is a separate harness
+milestone and must not be claimed by this reference candidate.
 
 The first live gate deliberately keeps target decoding serial, native context,
 one request per worker, radix caching off, and overlap scheduling off. The

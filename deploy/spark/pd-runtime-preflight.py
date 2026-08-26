@@ -90,6 +90,51 @@ def validate_network(topology_path: pathlib.Path, node_id: str) -> dict:
     return worker
 
 
+def validate_transport_environment(contract: dict, worker: dict) -> None:
+    transport = contract["transport"]
+    if transport["backend"] != "mooncake":
+        fail(f"unsupported transfer backend: {transport['backend']}")
+    if transport["backend_cli"] != "mooncake_tcp":
+        fail(f"unsupported transfer CLI backend: {transport['backend_cli']}")
+    if transport["protocol"] != "tcp":
+        fail(f"unsupported transfer protocol: {transport['protocol']}")
+    if transport["gdr_supported"] is not False:
+        fail("DGX Spark GB10 must be recorded as GDR-unsupported")
+    if transport["required_kernel_module"] is not None:
+        fail("host-mediated TCP must not require a GPU Direct kernel module")
+    if os.environ.get("MOONCAKE_PROTOCOL") != "tcp":
+        fail("MOONCAKE_PROTOCOL must be tcp")
+    if os.environ.get("MC_FORCE_TCP") != "1":
+        fail("MC_FORCE_TCP must be 1")
+    if "WITH_NVIDIA_PEERMEM" in os.environ:
+        fail("WITH_NVIDIA_PEERMEM must be absent on DGX Spark GB10")
+    if os.environ.get("SGLANG_HOST_IP") != worker["transfer_address"]:
+        fail("SGLANG_HOST_IP must match the selected TCP fabric address")
+
+
+def validate_mooncake_tcp_cuda(transfer_engine_type, worker: dict) -> None:
+    import torch
+
+    engine = transfer_engine_type()
+    initialized = engine.initialize(
+        worker["transfer_address"],
+        "P2PHANDSHAKE",
+        "tcp",
+        "",
+    )
+    if initialized != 0:
+        fail(f"Mooncake TCP initialization failed: {initialized}")
+
+    buffer = torch.empty(4096, dtype=torch.uint8, device="cuda")
+    pointer = buffer.data_ptr()
+    registered = engine.register_memory(pointer, buffer.numel())
+    if registered != 0:
+        fail(f"Mooncake TCP CUDA registration failed: {registered}")
+    unregistered = engine.unregister_memory(pointer)
+    if unregistered != 0:
+        fail(f"Mooncake TCP CUDA deregistration failed: {unregistered}")
+
+
 def main() -> None:
     if len(sys.argv) not in (3, 5):
         fail("usage: pd-runtime-preflight.py <pd-runtime.json> <site-packages> [<topology.json> <node-id>]")
@@ -182,10 +227,9 @@ def main() -> None:
 
     worker = None
     if len(sys.argv) == 5:
-        required_module = contract["transport"]["required_kernel_module"]
-        if not (pathlib.Path("/sys/module") / required_module).is_dir():
-            fail(f"required GPU Direct module is not loaded: {required_module}")
         worker = validate_network(pathlib.Path(sys.argv[3]).resolve(), sys.argv[4])
+        validate_transport_environment(contract, worker)
+        validate_mooncake_tcp_cuda(TransferEngine, worker)
 
     print(
         "pd-runtime-preflight: "
@@ -194,7 +238,8 @@ def main() -> None:
         f"router={observed_packages['sglang-router']} "
         f"liburing={liburing['version']} "
         f"node={worker['node_id'] if worker else 'package-only'} "
-        f"rails={len(worker['rdma_devices']) if worker else 0} status=OK"
+        f"rails={len(worker['rdma_devices']) if worker else 0} "
+        f"transport={'tcp-cuda-register' if worker else 'package-only'} status=OK"
     )
 
 

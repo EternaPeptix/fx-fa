@@ -4,8 +4,8 @@
   "model_id": "apodex/Apodex-1.1-mini",
   "model_revision": "62583b464707ad58848bc2ab066747d8d5b02533",
   "served_model_name": "apodex-1.1-mini-62583b-pd",
-  "transfer_backend": "mooncake",
-  "transfer_protocol": "rdma",
+  "transfer_backend": "mooncake_tcp",
+  "transfer_protocol": "tcp",
   "worker_port": 18080,
   "bootstrap_port": 18998,
   "router": {

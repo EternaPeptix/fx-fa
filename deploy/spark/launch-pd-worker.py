@@ -42,10 +42,16 @@ def main() -> None:
     worker = workers[0]
     if worker["role"] != args.role:
         fail(f"topology assigns {args.node_id} role {worker['role']}, not {args.role}")
-    if topology["transfer_backend"] != "mooncake" or topology["transfer_protocol"] != "rdma":
-        fail("the reference launcher only permits Mooncake RDMA")
-
     pd_contract = json.loads(pd_contract_path.read_text(encoding="utf-8"))
+    transport = pd_contract["transport"]
+    if (
+        topology["transfer_backend"] != transport["backend_cli"]
+        or topology["transfer_protocol"] != transport["protocol"]
+    ):
+        fail("topology and P/D transport contract disagree")
+    if transport["gdr_supported"] is not False or transport["required_kernel_module"] is not None:
+        fail("DGX Spark P/D must not require GPU Direct")
+
     site_packages = pathlib.Path(pd_contract["python"]["site_packages"]).resolve()
     runtime_root = site_packages.parent
     library_dir = runtime_root / pd_contract["vendored_debs"]["liburing2"]["library_dir"]
@@ -57,11 +63,11 @@ def main() -> None:
     ninja_path = pathlib.Path(pd_contract["build_tools"]["ninja"]["path"])
     environment["PATH"] = f"{ninja_path.parent}:{environment.get('PATH', '')}"
     environment["SGLANG_HOST_IP"] = worker["transfer_address"]
-    environment["MOONCAKE_PROTOCOL"] = "rdma"
-    environment["WITH_NVIDIA_PEERMEM"] = "1"
+    environment["MOONCAKE_PROTOCOL"] = "tcp"
+    environment["MC_FORCE_TCP"] = "1"
     environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"
     environment.pop("HOST_IP", None)
-    environment.pop("MC_FORCE_TCP", None)
+    environment.pop("WITH_NVIDIA_PEERMEM", None)
 
     subprocess.run([str(script_dir / "checkpoint-preflight.sh")], check=True, env=environment)
     subprocess.run(
@@ -140,11 +146,9 @@ def main() -> None:
         "--disaggregation-mode",
         args.role,
         "--disaggregation-transfer-backend",
-        "mooncake",
+        topology["transfer_backend"],
         "--disaggregation-bootstrap-port",
         str(topology["bootstrap_port"]),
-        "--disaggregation-ib-device",
-        ",".join(worker["rdma_devices"]),
         "--num-reserved-decode-tokens",
         "512",
     ]
@@ -152,6 +156,7 @@ def main() -> None:
     if os.environ.get("APODEX_PRINT_COMMAND_ONLY") == "1":
         print(f"SGLANG_HOST_IP={shlex.quote(environment['SGLANG_HOST_IP'])}")
         print(f"MOONCAKE_PROTOCOL={environment['MOONCAKE_PROTOCOL']}")
+        print(f"MC_FORCE_TCP={environment['MC_FORCE_TCP']}")
         print(shlex.join(command))
         return
     if os.environ.get("APODEX_ALLOW_PD_BIND") != "1":

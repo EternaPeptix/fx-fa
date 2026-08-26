@@ -155,12 +155,12 @@ require_text(
 require_text(
     "deploy/spark/enable-gdr.sh",
     [
-        "modinfo -n",
-        "modprobe",
-        "/etc/modules-load.d/apodex-nvidia-peermem.conf",
-        "refusing to replace unexpected configuration",
+        "unsupported on DGX Spark GB10 unified memory",
+        "mooncake_tcp",
+        "no system changes were made",
     ],
 )
+require("modprobe" not in (ROOT / "deploy/spark/enable-gdr.sh").read_text(encoding="utf-8"), "GDR guard must not load kernel modules")
 require_text(
     "deploy/spark/install-pd-runtime.sh",
     [
@@ -197,18 +197,18 @@ require_text(
     "deploy/spark/launch-pd-worker.py",
     [
         'environment["SGLANG_HOST_IP"] = worker["transfer_address"]',
-        'environment["MOONCAKE_PROTOCOL"] = "rdma"',
-        'environment["WITH_NVIDIA_PEERMEM"] = "1"',
+        'environment["MOONCAKE_PROTOCOL"] = "tcp"',
+        'environment["MC_FORCE_TCP"] = "1"',
+        'environment.pop("WITH_NVIDIA_PEERMEM", None)',
         'environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"',
         'environment["LD_LIBRARY_PATH"] = str(library_dir)',
         'environment["PATH"] = f"{ninja_path.parent}:{environment.get(\'PATH\', \'\')}"',
-        'environment.pop("MC_FORCE_TCP", None)',
         '"--disaggregation-mode"',
         '"--disaggregation-transfer-backend"',
-        '"--disaggregation-ib-device"',
         "APODEX_ALLOW_PD_BIND",
     ],
 )
+require('"--disaggregation-ib-device"' not in (ROOT / "deploy/spark/launch-pd-worker.py").read_text(encoding="utf-8"), "TCP launcher must not select RDMA HCAs")
 require_text(
     "deploy/spark/launch-pd-router.py",
     [
@@ -293,17 +293,22 @@ require(pd_runtime["build_tools"]["ninja"]["sha256"] == "abf714870db6db3de512100
 require(pd_runtime["vendored_debs"]["liburing2"]["version"] == "2.5-1build1", "liburing2 version drift")
 require(pd_runtime["vendored_debs"]["liburing2"]["sha256"] == "eb386221b1c7a1480c0abdbc8ddb989297a362e3768e4fb541df06757b37929d", "liburing2 digest drift")
 require(pd_runtime["transport"]["backend"] == "mooncake", "P/D backend drift")
-require(pd_runtime["transport"]["protocol"] == "rdma", "P/D protocol drift")
-require(pd_runtime["transport"]["gpu_memory_registration"] == "nvidia_peermem", "P/D GPU registration drift")
-require(pd_runtime["transport"]["required_kernel_module"] == "nvidia_peermem", "P/D kernel-module drift")
+require(pd_runtime["transport"]["backend_cli"] == "mooncake_tcp", "P/D CLI backend drift")
+require(pd_runtime["transport"]["protocol"] == "tcp", "P/D protocol drift")
+require(pd_runtime["transport"]["gpu_memory_path"] == "host_mediated_cuda_tcp", "P/D GPU memory path drift")
+require(pd_runtime["transport"]["host_mediated"] is True, "P/D transport must be host mediated")
+require(pd_runtime["transport"]["gdr_supported"] is False, "GB10 GDR capability drift")
+require(pd_runtime["transport"]["required_kernel_module"] is None, "P/D must not require a kernel module")
 require(pd_runtime["transport"]["staging_buffer"] is False, "homogeneous TP1 must not stage")
+require(pd_runtime["transport"]["active_transfer_rails_per_worker"] == 1, "P/D active-rail count drift")
+require(pd_runtime["transport"]["aggregate_fabric_rails"] is False, "unproven TCP rail aggregation must stay disabled")
 require(pd_runtime["transport"]["tcp_fallback"] is False, "P/D TCP fallback must fail closed")
 for digest_value in pd_runtime["sglang_source_sha256"].values():
     require(len(digest_value) == 64 and all(c in "0123456789abcdef" for c in digest_value), "invalid P/D source digest")
 
 require(pd_topology["model_revision"] == REVISION, "P/D topology revision drift")
-require(pd_topology["transfer_backend"] == "mooncake", "P/D topology backend drift")
-require(pd_topology["transfer_protocol"] == "rdma", "P/D topology protocol drift")
+require(pd_topology["transfer_backend"] == "mooncake_tcp", "P/D topology backend drift")
+require(pd_topology["transfer_protocol"] == "tcp", "P/D topology protocol drift")
 workers = pd_topology["workers"]
 require(len(workers) == 5, "P/D topology must contain five Spark workers")
 require(sum(worker["role"] == "prefill" for worker in workers) == 2, "P/D topology must contain two prefill workers")

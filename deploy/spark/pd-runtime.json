@@ -67,18 +67,23 @@
   },
   "transport": {
     "backend": "mooncake",
-    "protocol": "rdma",
-    "gpu_memory_registration": "nvidia_peermem",
-    "required_kernel_module": "nvidia_peermem",
+    "backend_cli": "mooncake_tcp",
+    "protocol": "tcp",
+    "gpu_memory_path": "host_mediated_cuda_tcp",
+    "host_mediated": true,
+    "gdr_supported": false,
+    "required_kernel_module": null,
     "metadata": "P2PHANDSHAKE",
     "staging_buffer": false,
     "tensor_parallel_size": 1,
-    "aggregate_rdma_devices": true,
+    "active_transfer_rails_per_worker": 1,
+    "aggregate_fabric_rails": false,
     "tcp_fallback": false
   },
   "promotion_blockers": [
     "The overlay extends a source-hashed host SGLang runtime; it is not yet an immutable container image.",
-    "Every worker must pass a live two-rail Mooncake import, model startup, router registration, and end-to-end P/D generation proof.",
+    "Every worker must pass the CUDA-over-TCP registration probe, model startup, router registration, and end-to-end P/D generation proof.",
+    "The current Mooncake TCP candidate uses one RoCE IP rail per worker; dual-rail host-mediated striping remains a separate harness milestone.",
     "The first P/D gate is native 262,144-token serial decode; YaRN and speculative decode are promoted separately."
   ]
 }
