@@ -202,6 +202,9 @@ interfaces are selected. Production training requires a functional all-reduce
 receipt from the same target, topology, rail profile, five-rank world, and
 harness revision. The launcher verifies both operator acknowledgements, live
 interface addresses, and an idle GPU, but it has no service-stop operation.
+Git checkouts bind the revision directly to HEAD. Rsynced deployments must
+carry an exact APODEX_HARNESS_REVISION deployment receipt generated from the
+source checkout, so the same gate works without copying repository metadata.
 
 Training exports an MTP-only safetensors artifact. The validator requires the
 candidate to contain all and only the 785 original MTP tensor names with exact

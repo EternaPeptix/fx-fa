@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
-import re
 import shlex
 import subprocess
 import sys
@@ -16,6 +15,7 @@ from training_cluster import (
     WORLD_SIZE,
     load_topology,
     node_for_rank,
+    resolve_harness_revision,
     sanitized_environment,
     validate_collective_receipt,
     validate_local_node,
@@ -38,19 +38,7 @@ def require_path(value: pathlib.Path | None, label: str) -> pathlib.Path:
 
 
 def current_harness_revision() -> str:
-    try:
-        completed = subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
-        fail(f"cannot resolve harness revision: {exc}")
-    revision = completed.stdout.strip()
-    if not re.fullmatch(r"[0-9a-f]{40}", revision):
-        fail("repository HEAD is not an exact Git revision")
-    return revision
+    return resolve_harness_revision(REPO_ROOT)
 
 
 def require_idle_gpu() -> None:

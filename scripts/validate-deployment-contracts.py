@@ -322,6 +322,17 @@ require_text(
     ],
 )
 require_text(
+    "deploy/training/training_cluster.py",
+    [
+        "APODEX_HARNESS_REVISION_FILE",
+        "APODEX_HARNESS_REVISION",
+        "NCCL_IB_DISABLE",
+        "NCCL_NET",
+        "NCCL_SOCKET_IFNAME",
+        "validate_collective_receipt",
+    ],
+)
+require_text(
     "deploy/training/bench-native-mtp-collective.py",
     [
         "pass_functional_measured",

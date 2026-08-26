@@ -13,7 +13,6 @@ import pathlib
 import random
 import re
 import shutil
-import subprocess
 import tempfile
 import time
 from typing import Any, Iterator
@@ -35,6 +34,7 @@ from mtp_contract import (
 )
 from training_cluster import (
     load_topology,
+    resolve_harness_revision,
     validate_collective_receipt,
     validate_current_network_environment,
 )
@@ -51,18 +51,12 @@ def fail(message: str) -> None:
 
 def validate_harness_revision(trainer_path: pathlib.Path, supplied: str) -> None:
     repo_root = trainer_path.parents[2]
-    try:
-        completed = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except (FileNotFoundError, subprocess.CalledProcessError) as exc:
-        fail(f"cannot resolve harness revision: {exc}")
-    observed = completed.stdout.strip()
+    observed = resolve_harness_revision(repo_root)
     if observed != supplied:
-        fail(f"--harness-revision does not match checkout HEAD: {supplied} != {observed}")
+        fail(
+            "--harness-revision does not match the checkout/deployment receipt: "
+            f"{supplied} != {observed}"
+        )
 
 
 def dataset_offsets(manifest_path: pathlib.Path, manifest: dict[str, Any], split: str) -> list[tuple[pathlib.Path, int]]:

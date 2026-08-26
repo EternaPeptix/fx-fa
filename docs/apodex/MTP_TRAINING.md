@@ -87,6 +87,13 @@ network, and removes inherited NCCL/Torch-NCCL settings before launch. Every
 profile remains fail-closed until the exact five-rank checkout produces a
 functional measurement receipt.
 
+The launcher resolves provenance from Git when the deployed tree is a checkout.
+For an rsynced tree, place a single exact 40-character commit plus newline in
+APODEX_HARNESS_REVISION at the deployment root, or point
+APODEX_HARNESS_REVISION_FILE at an equivalent deployment receipt. The receipt
+must be generated from the source checkout during replication; it is not a
+substitute for choosing a revision manually on the Spark.
+
 On each Spark, from the same clean harness revision and pinned Python runtime,
 launch the benchmark with that node's rank. The operator acknowledgements are
 deliberately required and the launcher only verifies an idle GPU; it never

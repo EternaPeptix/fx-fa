@@ -8,6 +8,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import socket
 import subprocess
 from typing import Any, Mapping
@@ -144,6 +145,40 @@ def load_topology(path: pathlib.Path) -> dict[str, Any]:
     topology = load_json(path, "native MTP training topology")
     validate_topology(topology)
     return topology
+
+
+def resolve_harness_revision(
+    repo_root: pathlib.Path, environment: Mapping[str, str] | None = None
+) -> str:
+    source = os.environ if environment is None else environment
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        revision = completed.stdout.strip()
+        if re.fullmatch(r"[0-9a-f]{40}", revision):
+            return revision
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        pass
+    configured = source.get("APODEX_HARNESS_REVISION_FILE")
+    revision_path = (
+        pathlib.Path(configured).expanduser().resolve()
+        if configured
+        else repo_root / "APODEX_HARNESS_REVISION"
+    )
+    try:
+        revision = revision_path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError) as exc:
+        fail(
+            "cannot resolve harness revision from Git or deployment receipt "
+            f"{revision_path}: {exc}"
+        )
+    if not re.fullmatch(r"[0-9a-f]{40}", revision):
+        fail(f"invalid deployment harness revision receipt: {revision_path}")
+    return revision
 
 
 def node_for_rank(topology: dict[str, Any], rank: int) -> dict[str, Any]:

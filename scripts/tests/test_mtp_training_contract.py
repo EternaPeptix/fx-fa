@@ -334,6 +334,21 @@ class MTPTrainingContractTest(unittest.TestCase):
                 "a" * 40,
             )
 
+    def test_rsynced_harness_revision_receipt_is_exact(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_value:
+            deployment = pathlib.Path(temporary_value)
+            receipt = deployment / "revision.txt"
+            receipt.write_text("b" * 40 + "\n", encoding="utf-8")
+            observed = TRAINING_CLUSTER.resolve_harness_revision(
+                deployment, {"APODEX_HARNESS_REVISION_FILE": str(receipt)}
+            )
+            self.assertEqual("b" * 40, observed)
+            receipt.write_text("main\n", encoding="utf-8")
+            with self.assertRaises(SystemExit):
+                TRAINING_CLUSTER.resolve_harness_revision(
+                    deployment, {"APODEX_HARNESS_REVISION_FILE": str(receipt)}
+                )
+
     def test_target_checkpoint_mapping_drops_vision_and_mtp(self) -> None:
         self.assertEqual(
             "model.layers.0.input_layernorm.weight",
