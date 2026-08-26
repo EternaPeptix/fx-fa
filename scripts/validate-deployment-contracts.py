@@ -170,6 +170,7 @@ require_text(
     "deploy/spark/replicate-reference-runtime.sh",
     [
         "APODEX_REPLICA_TARGET",
+        "APODEX_REPLICA_TARGET_CONTROL",
         "refusing to replace existing target",
         "mktemp -d",
         "reference-stack-inventory.py",

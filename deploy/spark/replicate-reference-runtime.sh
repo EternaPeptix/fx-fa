@@ -7,6 +7,7 @@ source_site="${APODEX_REPLICA_SOURCE_SITE:-/home/jeweled/.local/lib/python3.12/s
 target_site="${APODEX_REPLICA_TARGET_SITE:-/home/jeweled/.local/lib/python3.12/site-packages}"
 target="${APODEX_REPLICA_TARGET:-}"
 target_user="${APODEX_REPLICA_TARGET_USER:-jeweled}"
+target_control="${APODEX_REPLICA_TARGET_CONTROL:-}"
 source_address="${APODEX_REPLICA_SOURCE_ADDRESS:-10.20.1.12}"
 source_port="${APODEX_REPLICA_SOURCE_PORT:-18093}"
 archive_dir="${APODEX_REPLICA_ARCHIVE_DIR:-/home/jeweled/apodex-packages/reference-runtime}"
@@ -31,6 +32,14 @@ if [[ "${target_user}" != "jeweled" ]]; then
   printf 'replicate-reference-runtime: target user must be jeweled\n' >&2
   exit 1
 fi
+if [[ -z "${target_control}" ]]; then
+  printf 'replicate-reference-runtime: set APODEX_REPLICA_TARGET_CONTROL to the management address\n' >&2
+  exit 1
+fi
+if [[ ! "${target_control}" =~ ^[A-Za-z0-9.-]+$ ]]; then
+  printf 'replicate-reference-runtime: target control address is invalid\n' >&2
+  exit 1
+fi
 if [[ ! -d "${source_site}" ]]; then
   printf 'replicate-reference-runtime: missing source site-packages: %s\n' "${source_site}" >&2
   exit 1
@@ -44,7 +53,7 @@ ssh_options=(
   -o ServerAliveInterval=10
   -o StrictHostKeyChecking=accept-new
 )
-remote="${target_user}@${target}"
+remote="${target_user}@${target_control}"
 
 if ssh "${ssh_options[@]}" "${remote}" test -e "${target_site}"; then
   printf 'replicate-reference-runtime: refusing to replace existing target: %s\n' "${target_site}" >&2
@@ -182,7 +191,8 @@ ssh "${ssh_options[@]}" "${remote}" \
   "${contract}"
 ssh "${ssh_options[@]}" "${remote}" rm -- "${target_archive}"
 
-printf 'replicate-reference-runtime: target=%s inventory=%s archive=%s status=INSTALLED\n' \
+printf 'replicate-reference-runtime: target=%s control=%s inventory=%s archive=%s status=INSTALLED\n' \
   "${target}" \
+  "${target_control}" \
   "${inventory_digest}" \
   "${archive_digest}"
