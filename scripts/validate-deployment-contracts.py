@@ -167,6 +167,17 @@ require_text(
     ],
 )
 require_text(
+    "deploy/spark/replicate-reference-runtime.sh",
+    [
+        "APODEX_REPLICA_TARGET",
+        "refusing to replace existing target",
+        "mktemp -d",
+        "reference-stack-inventory.py",
+        "runtime-preflight.py",
+        "--hard-links",
+    ],
+)
+require_text(
     "deploy/spark/launch-pd-worker.py",
     [
         'environment["SGLANG_HOST_IP"] = worker["transfer_address"]',
@@ -366,6 +377,8 @@ executables = [
     "deploy/spark/pd-runtime-preflight.py",
     "deploy/spark/probe-pd.py",
     "deploy/spark/probe-reference.py",
+    "deploy/spark/reference-stack-inventory.py",
+    "deploy/spark/replicate-reference-runtime.sh",
     "deploy/spark/runtime-preflight.py",
 ]
 for relative in executables:
