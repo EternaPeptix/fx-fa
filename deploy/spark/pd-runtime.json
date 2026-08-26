@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "status": "reference_candidate",
+  "python": {
+    "executable": "/usr/bin/python3",
+    "version_prefix": "3.12.3",
+    "site_packages": "/home/jeweled/apodex-runtimes/pd-mooncake-0.3.12.post1-router-0.3.2/site-packages"
+  },
+  "packages": {
+    "sglang": "0.5.15.post1",
+    "mooncake-transfer-engine-cuda13": "0.3.12.post1",
+    "msgpack": "1.2.1",
+    "sglang-router": "0.3.2",
+    "aiohttp": "3.14.1",
+    "requests": "2.34.2",
+    "setproctitle": "1.3.7",
+    "orjson": "3.11.9",
+    "uvicorn": "0.51.0",
+    "fastapi": "0.139.2"
+  },
+  "overlay_distributions": [
+    "mooncake-transfer-engine-cuda13",
+    "msgpack",
+    "sglang-router"
+  ],
+  "system_packages": {
+    "libcurl4t64:arm64": "8.5.0-2ubuntu10.13",
+    "libibverbs1:arm64": "50.0-2ubuntu0.2",
+    "librdmacm1t64:arm64": "50.0-2ubuntu0.2",
+    "libnuma1:arm64": "2.0.18-1ubuntu0.24.04.1",
+    "liburing2:arm64": "2.5-1build1",
+    "rdma-core": "50.0-2ubuntu0.2"
+  },
+  "shared_libraries": [
+    "libcurl.so.4",
+    "libibverbs.so.1",
+    "librdmacm.so.1",
+    "libnuma.so.1",
+    "liburing.so.2"
+  ],
+  "sglang_source_sha256": {
+    "srt/arg_groups/pd_disaggregation_hook.py": "f4daac898dd151021744d8ac27cb2454da047bb9e54ced37f689917b42c7bb85",
+    "srt/disaggregation/prefill.py": "79bae81ea0db56696bffa5f9779a5ea98aac6af305161f4c1cb8f970e081db75",
+    "srt/disaggregation/decode.py": "54ff260ca48ce8954333bba297d49f24ede57d74e08dac5a534423cfad18a6f3",
+    "srt/disaggregation/utils.py": "3be58babc4f196100e4b9a4a1dffbbeedcdd672ab8dfab9065d0dfe9facfc5d4",
+    "srt/disaggregation/common/staging_buffer.py": "91e273793366f60cf2c627b3ff98aa255a8f5baf5cf63219f2bbda8ac586aeb5",
+    "srt/disaggregation/mooncake/conn.py": "9106dfc8deb91662bdbac850f41612104a597b7f6a5cd15c8eb7ca17a20c8a0d",
+    "srt/disaggregation/nixl/conn.py": "ed76c2c2434a8f69be54876eb583720806277e2c0ea6d1cb66acb1e610c75da2",
+    "srt/distributed/device_communicators/mooncake_transfer_engine.py": "6b3b67ca5e65fdd78f592b43b24717014ddd4bcf464add4fb414cc89975f7030",
+    "srt/model_executor/model_runner.py": "91fcb5873f26679498eec052c68e1d91102af79cdf7d0486dd5aa9f68e839171",
+    "srt/utils/network.py": "fcea9919b1bf2d6bdfa35e11d8eb50464480a04158e2d451843aaa3e3aac91dd"
+  },
+  "transport": {
+    "backend": "mooncake",
+    "protocol": "rdma",
+    "metadata": "P2PHANDSHAKE",
+    "staging_buffer": false,
+    "tensor_parallel_size": 1,
+    "aggregate_rdma_devices": true,
+    "tcp_fallback": false
+  },
+  "promotion_blockers": [
+    "The overlay extends a source-hashed host SGLang runtime; it is not yet an immutable container image.",
+    "Every worker must pass a live two-rail Mooncake import, model startup, router registration, and end-to-end P/D generation proof.",
+    "The first P/D gate is native 262,144-token serial decode; YaRN and speculative decode are promoted separately."
+  ]
+}

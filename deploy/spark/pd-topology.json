@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "cluster_id": "apodex-five-spark-pd-reference",
+  "model_id": "apodex/Apodex-1.1-mini",
+  "model_revision": "62583b464707ad58848bc2ab066747d8d5b02533",
+  "served_model_name": "apodex-1.1-mini-62583b-pd",
+  "transfer_backend": "mooncake",
+  "transfer_protocol": "rdma",
+  "worker_port": 18080,
+  "bootstrap_port": 18998,
+  "router": {
+    "node_id": "spark-five",
+    "bind_address": "192.168.0.114",
+    "port": 18089,
+    "policy": "cache_aware",
+    "prefill_policy": "cache_aware",
+    "decode_policy": "power_of_two",
+    "max_concurrent_requests": 8
+  },
+  "workers": [
+    {
+      "node_id": "spark-one",
+      "role": "prefill",
+      "api_address": "192.168.0.238",
+      "transfer_address": "10.20.1.12",
+      "rail_addresses": ["10.20.1.12", "10.20.2.12"],
+      "rdma_devices": ["rocep1s0f0", "roceP2p1s0f0"]
+    },
+    {
+      "node_id": "spark-two",
+      "role": "prefill",
+      "api_address": "192.168.0.244",
+      "transfer_address": "10.20.1.13",
+      "rail_addresses": ["10.20.1.13", "10.20.2.13"],
+      "rdma_devices": ["rocep1s0f0", "roceP2p1s0f0"]
+    },
+    {
+      "node_id": "spark-three",
+      "role": "decode",
+      "api_address": "192.168.0.118",
+      "transfer_address": "10.20.1.14",
+      "rail_addresses": ["10.20.1.14", "10.20.2.14"],
+      "rdma_devices": ["rocep1s0f0", "roceP2p1s0f0"]
+    },
+    {
+      "node_id": "spark-four",
+      "role": "decode",
+      "api_address": "192.168.0.58",
+      "transfer_address": "10.20.1.15",
+      "rail_addresses": ["10.20.1.15", "10.20.2.15"],
+      "rdma_devices": ["rocep1s0f0", "roceP2p1s0f0"]
+    },
+    {
+      "node_id": "spark-five",
+      "role": "decode",
+      "api_address": "192.168.0.114",
+      "transfer_address": "10.20.1.16",
+      "rail_addresses": ["10.20.1.16", "10.20.2.16"],
+      "rdma_devices": ["rocep1s0f0", "roceP2p1s0f0"]
+    }
+  ]
+}

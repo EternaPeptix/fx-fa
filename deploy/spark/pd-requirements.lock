@@ -1,0 +1,6 @@
+mooncake-transfer-engine-cuda13==0.3.12.post1 \
+    --hash=sha256:31664c1aedfcb5938c984ce132f95c42ef523709b7e104b23010c8cd2fec9cbb
+msgpack==1.2.1 \
+    --hash=sha256:60926b75d00c8e816ef98f3034f484a8bc64242d66839cef4cf7e503142316a0
+sglang-router==0.3.2 \
+    --hash=sha256:40a10f3817b80377c2ceb326b625f24bd06eb97426e5044de722295ec7fa79c0

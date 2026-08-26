@@ -35,6 +35,8 @@ def require_text(relative: str, fragments: list[str]) -> None:
 
 spark = load_json("deploy/spark/reference-runtime.json")
 mac = load_json("deploy/mac/reference-runtime.json")
+pd_runtime = load_json("deploy/spark/pd-runtime.json")
+pd_topology = load_json("deploy/spark/pd-topology.json")
 for name, contract in (("spark", spark), ("mac", mac)):
     model = contract["model"]
     require(model["id"] == MODEL_ID, f"{name} model id drift")
@@ -135,6 +137,50 @@ require_text(
     ],
 )
 require_text(
+    "deploy/spark/install-pd-runtime.sh",
+    [
+        "--require-hashes",
+        "--only-binary=:all:",
+        "--no-deps",
+        "--no-index",
+        "mktemp -d",
+        "pd-runtime-preflight.py",
+    ],
+)
+require_text(
+    "deploy/spark/launch-pd-worker.py",
+    [
+        'environment["SGLANG_HOST_IP"] = worker["transfer_address"]',
+        'environment["MOONCAKE_PROTOCOL"] = "rdma"',
+        'environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"',
+        'environment.pop("MC_FORCE_TCP", None)',
+        '"--disaggregation-mode"',
+        '"--disaggregation-transfer-backend"',
+        '"--disaggregation-ib-device"',
+        "APODEX_ALLOW_PD_BIND",
+    ],
+)
+require_text(
+    "deploy/spark/launch-pd-router.py",
+    [
+        '"--pd-disaggregation"',
+        '"--prefill"',
+        '"--decode"',
+        '"--prefill-policy"',
+        '"--decode-policy"',
+        "APODEX_ALLOW_PD_BIND",
+    ],
+)
+require_text(
+    "deploy/spark/probe-pd.py",
+    [
+        'request_json(args.base_url, "/workers"',
+        'str(script_dir / "probe-reference.py")',
+        '"prefill_workers"',
+        '"decode_workers"',
+    ],
+)
+require_text(
     "deploy/mac/serve-checkpoint.py",
     [
         "ThreadingHTTPServer",
@@ -181,6 +227,41 @@ sources = {entry["name"]: entry for entry in load_json("provenance/sources.json"
 require(sources["Apodex-1.1-mini"]["revision"] == REVISION, "model provenance revision drift")
 require(sources["mlx-lm"]["revision"] == "ed1fca4cef15a824c5f1702c80f70b4cffc8e4dd", "MLX-LM provenance drift")
 require(sources["sglang"]["revision"] == "0b3bb0cbe31873994c9f989fddfe2f87ca839fdd", "SGLang provenance drift")
+
+require(pd_runtime["status"] == "reference_candidate", "P/D runtime must remain a candidate")
+require(pd_runtime["packages"]["sglang"] == spark["packages"]["sglang"], "P/D SGLang version drift")
+require(pd_runtime["packages"]["mooncake-transfer-engine-cuda13"] == "0.3.12.post1", "Mooncake version drift")
+require(pd_runtime["packages"]["sglang-router"] == "0.3.2", "SGLang router version drift")
+require(pd_runtime["transport"]["backend"] == "mooncake", "P/D backend drift")
+require(pd_runtime["transport"]["protocol"] == "rdma", "P/D protocol drift")
+require(pd_runtime["transport"]["staging_buffer"] is False, "homogeneous TP1 must not stage")
+require(pd_runtime["transport"]["tcp_fallback"] is False, "P/D TCP fallback must fail closed")
+for digest_value in pd_runtime["sglang_source_sha256"].values():
+    require(len(digest_value) == 64 and all(c in "0123456789abcdef" for c in digest_value), "invalid P/D source digest")
+
+require(pd_topology["model_revision"] == REVISION, "P/D topology revision drift")
+require(pd_topology["transfer_backend"] == "mooncake", "P/D topology backend drift")
+require(pd_topology["transfer_protocol"] == "rdma", "P/D topology protocol drift")
+workers = pd_topology["workers"]
+require(len(workers) == 5, "P/D topology must contain five Spark workers")
+require(sum(worker["role"] == "prefill" for worker in workers) == 2, "P/D topology must contain two prefill workers")
+require(sum(worker["role"] == "decode" for worker in workers) == 3, "P/D topology must contain three decode workers")
+require(len({worker["node_id"] for worker in workers}) == 5, "P/D node ids must be unique")
+require(len({worker["api_address"] for worker in workers}) == 5, "P/D API addresses must be unique")
+require(len({address for worker in workers for address in worker["rail_addresses"]}) == 10, "P/D rail addresses must be unique")
+for worker in workers:
+    require(worker["transfer_address"] == worker["rail_addresses"][0], f"P/D transfer rail drift: {worker['node_id']}")
+    require(worker["rdma_devices"] == ["rocep1s0f0", "roceP2p1s0f0"], f"P/D RDMA devices drift: {worker['node_id']}")
+require(pd_topology["router"]["node_id"] == "spark-five", "P/D router host drift")
+
+pd_lock = (ROOT / "deploy/spark/pd-requirements.lock").read_text(encoding="utf-8")
+for package, version in (
+    ("mooncake-transfer-engine-cuda13", "0.3.12.post1"),
+    ("msgpack", "1.2.1"),
+    ("sglang-router", "0.3.2"),
+):
+    require(f"{package}=={version}" in pd_lock, f"P/D lock omits {package}")
+require(pd_lock.count("--hash=sha256:") == 3, "P/D lock must hash every wheel")
 
 with tempfile.TemporaryDirectory(prefix="apodex-profile-test-") as temporary_value:
     temporary = pathlib.Path(temporary_value)
@@ -254,9 +335,14 @@ executables = [
     "deploy/spark/compare-decode.py",
     "deploy/spark/fetch-checkpoint.sh",
     "deploy/spark/launch-yarn.py",
+    "deploy/spark/install-pd-runtime.sh",
     "deploy/spark/launch-native-mtp.sh",
+    "deploy/spark/launch-pd-router.py",
+    "deploy/spark/launch-pd-worker.py",
     "deploy/spark/launch-reference.sh",
     "deploy/spark/materialize-profile.py",
+    "deploy/spark/pd-runtime-preflight.py",
+    "deploy/spark/probe-pd.py",
     "deploy/spark/probe-reference.py",
     "deploy/spark/runtime-preflight.py",
 ]

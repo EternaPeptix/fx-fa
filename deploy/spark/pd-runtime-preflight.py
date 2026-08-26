@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+import ctypes
+import hashlib
+import importlib.metadata
+import json
+import os
+import pathlib
+import platform
+import subprocess
+import sys
+
+
+def fail(message: str) -> None:
+    raise SystemExit(f"pd-runtime-preflight: {message}")
+
+
+def digest(path: pathlib.Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            hasher.update(block)
+    return hasher.hexdigest()
+
+
+def package_version(distribution: str) -> str:
+    try:
+        return importlib.metadata.version(distribution)
+    except importlib.metadata.PackageNotFoundError:
+        fail(f"missing package: {distribution}")
+
+
+def package_root(distribution: str) -> pathlib.Path:
+    try:
+        return pathlib.Path(importlib.metadata.distribution(distribution).locate_file("")).resolve()
+    except importlib.metadata.PackageNotFoundError:
+        fail(f"missing package: {distribution}")
+
+
+def system_package_version(package: str) -> str:
+    result = subprocess.run(
+        ["dpkg-query", "-W", "-f=${Version}", package],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        fail(f"missing system package: {package}")
+    return result.stdout.strip()
+
+
+def validate_network(topology_path: pathlib.Path, node_id: str) -> dict:
+    topology = json.loads(topology_path.read_text(encoding="utf-8"))
+    workers = [worker for worker in topology["workers"] if worker["node_id"] == node_id]
+    if len(workers) != 1:
+        fail(f"topology must contain exactly one worker for {node_id!r}")
+    worker = workers[0]
+
+    addresses_result = subprocess.run(
+        ["ip", "-j", "address", "show"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    observed_addresses = {
+        info["local"]
+        for interface in json.loads(addresses_result.stdout)
+        for info in interface.get("addr_info", [])
+        if info.get("family") == "inet"
+    }
+    for address in [worker["api_address"], *worker["rail_addresses"]]:
+        if address not in observed_addresses:
+            fail(f"node {node_id} is missing configured address {address}")
+    if worker["transfer_address"] != worker["rail_addresses"][0]:
+        fail(f"node {node_id} transfer address must use the first qualified rail")
+
+    for device in worker["rdma_devices"]:
+        port = pathlib.Path("/sys/class/infiniband") / device / "ports/1"
+        if not port.is_dir():
+            fail(f"missing RDMA device: {device}")
+        state = (port / "state").read_text(encoding="utf-8").strip()
+        physical = (port / "phys_state").read_text(encoding="utf-8").strip()
+        if not state.endswith("ACTIVE"):
+            fail(f"RDMA device {device} is not ACTIVE: {state}")
+        if not physical.endswith("LINK_UP"):
+            fail(f"RDMA device {device} is not LINK_UP: {physical}")
+    return worker
+
+
+def main() -> None:
+    if len(sys.argv) not in (3, 5):
+        fail("usage: pd-runtime-preflight.py <pd-runtime.json> <site-packages> [<topology.json> <node-id>]")
+
+    contract_path = pathlib.Path(sys.argv[1]).resolve()
+    site_packages = pathlib.Path(sys.argv[2]).resolve()
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    runtime_override = os.environ.get("APODEX_PD_RUNTIME_ROOT")
+    expected_site = (
+        pathlib.Path(runtime_override).resolve() / "site-packages"
+        if runtime_override
+        else pathlib.Path(contract["python"]["site_packages"]).resolve()
+    )
+    if site_packages != expected_site:
+        fail(f"site-packages expected {expected_site}, observed {site_packages}")
+    if not site_packages.is_dir():
+        fail(f"missing P/D site-packages: {site_packages}")
+    if pathlib.Path(sys.executable).resolve() != pathlib.Path(contract["python"]["executable"]).resolve():
+        fail(f"wrong Python executable: {sys.executable}")
+    if not platform.python_version().startswith(contract["python"]["version_prefix"]):
+        fail(f"wrong Python version: {platform.python_version()}")
+    if str(site_packages) not in sys.path:
+        fail("P/D site-packages is absent from sys.path")
+
+    observed_packages = {}
+    for distribution, expected in contract["packages"].items():
+        observed = package_version(distribution)
+        observed_packages[distribution] = observed
+        if observed != expected:
+            fail(f"{distribution} expected {expected}, observed {observed}")
+    for distribution in contract["overlay_distributions"]:
+        try:
+            package_root(distribution).relative_to(site_packages)
+        except ValueError:
+            fail(f"overlay distribution escaped pinned site-packages: {distribution}")
+
+    for package, expected in contract["system_packages"].items():
+        observed = system_package_version(package)
+        if observed != expected:
+            fail(f"system package {package} expected {expected}, observed {observed}")
+    for library in contract["shared_libraries"]:
+        try:
+            ctypes.CDLL(library)
+        except OSError as error:
+            fail(f"cannot load {library}: {error}")
+
+    import sglang
+    from mooncake.engine import TransferEngine
+    from sglang_router.sglang_router_rs import Router
+
+    if not callable(TransferEngine):
+        fail("Mooncake TransferEngine binding is unavailable")
+    if not callable(Router):
+        fail("SGLang Rust router binding is unavailable")
+
+    sglang_root = pathlib.Path(sglang.__file__).resolve().parent
+    for relative, expected in contract["sglang_source_sha256"].items():
+        source_path = sglang_root / relative
+        if not source_path.is_file():
+            fail(f"missing SGLang P/D source: {relative}")
+        observed = digest(source_path)
+        if observed != expected:
+            fail(f"SGLang P/D source digest mismatch: {relative}")
+
+    worker = None
+    if len(sys.argv) == 5:
+        worker = validate_network(pathlib.Path(sys.argv[3]).resolve(), sys.argv[4])
+
+    print(
+        "pd-runtime-preflight: "
+        f"python={platform.python_version()} sglang={observed_packages['sglang']} "
+        f"mooncake={observed_packages['mooncake-transfer-engine-cuda13']} "
+        f"router={observed_packages['sglang-router']} "
+        f"node={worker['node_id'] if worker else 'package-only'} "
+        f"rails={len(worker['rdma_devices']) if worker else 0} status=OK"
+    )
+
+
+if __name__ == "__main__":
+    main()

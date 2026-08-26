@@ -203,3 +203,39 @@ Each profile must finish warmup, local and LAN generation, an exact near-limit
 input-token probe, and separate long-context retrieval/quality tests. A failed
 larger profile does not alter the native reference or a previously qualified
 smaller overlay.
+
+## Five-Spark prefill/decode candidate
+
+`deploy/spark/pd-runtime.json` pins the host-reference P/D extension boundary:
+SGLang 0.5.15.post1, the CUDA 13 Mooncake 0.3.12.post1 wheel, the Rust SGLang
+router 0.3.2 wheel, their system libraries, and the source hashes of every
+SGLang hybrid-state and transfer path relied on by this model. The three
+overlay wheels are independently hash-locked in `pd-requirements.lock` and are
+installed under a new user-owned directory. The installer never adds packages
+to the mutable host environment and never rewrites an existing runtime.
+
+`pd-topology.json` assigns Sparks one and two to prefill and Sparks three
+through five to decode. Each worker serves HTTP only on its management address,
+but `launch-pd-worker.py` explicitly sets `SGLANG_HOST_IP` to that node's first
+RoCE address and supplies both qualified RDMA device names to Mooncake. This is
+mandatory: SGLang's automatic host-IP selection follows the default route and
+would otherwise advertise the Wi-Fi management path. `MOONCAKE_PROTOCOL` is
+pinned to RDMA, TCP forcing is removed from the child environment, and the
+homogeneous TP1 topology disables the heterogeneous staging buffer.
+
+The first live gate deliberately keeps target decoding serial, native context,
+one request per worker, radix caching off, and overlap scheduling off. The
+SGLang model gateway binds to Spark five's management address and registers all
+two prefill and three decode endpoints, with the explicit prefill bootstrap
+port. `probe-pd.py` requires the router to report exactly those five healthy
+workers, then reuses the exact-repeat and structured-tool endpoint checks. A
+successful routed completion is the first proof that Qwen3.5's full-attention
+KV tensors and recurrent hybrid state crossed the Mooncake path; it does not
+promote YaRN or speculative decode, which remain separate gates.
+
+The two MLX Macs remain full-session workers in the same logical service. They
+are not allowed to import CUDA/Mooncake cache state: MLX and SGLang use
+different cache representations, and the Mac-to-Spark management path is not a
+qualified accelerator-state fabric. Cross-island routing is therefore at the
+request/session boundary until an explicit cache-layout parity and transfer
+benchmark proves a safe state capsule implementation.
