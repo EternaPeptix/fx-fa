@@ -6,11 +6,13 @@ import concurrent.futures
 import hashlib
 import json
 import pathlib
+import re
 import statistics
 import tempfile
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 
 
 TOOL_NAME = "checksum_lookup"
@@ -337,6 +339,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--shadow-base-url")
     parser.add_argument("--model")
     parser.add_argument("--shadow-model")
+    parser.add_argument("--harness-revision", required=True)
     parser.add_argument("--iterations", type=int, default=3)
     parser.add_argument("--tool-delay-ms", type=int, default=1000)
     parser.add_argument("--target-padding-units", type=int, default=2048)
@@ -357,6 +360,8 @@ def main() -> None:
         fail("target padding units must be between 0 and 1000000")
     if args.minimum_speedup <= 0:
         fail("minimum speedup must be positive")
+    if not re.fullmatch(r"[0-9a-f]{40}", args.harness_revision):
+        fail("--harness-revision must be an exact 40-character Git commit")
 
     target_base_url = args.target_base_url.rstrip("/")
     shadow_base_url = (args.shadow_base_url or target_base_url).rstrip("/")
@@ -417,6 +422,8 @@ def main() -> None:
     receipt = {
         "schema_version": 1,
         "suite": "apodex-spec-tool-v1",
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+        "harness_revision": args.harness_revision,
         "target_base_url": target_base_url,
         "shadow_base_url": shadow_base_url,
         "target_model": target_model,
