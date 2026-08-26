@@ -213,6 +213,25 @@ exact-token synthetic context, requests them through a required structured tool
 call, and accepts only the exact parsed arguments. Receipts retain token/byte
 positions and hashes rather than the generated haystack or response text.
 
+## Speculative tool-call qualification
+
+`src/core/cluster/spec_tool.zig` is the fail-closed ledger and policy boundary:
+only pure, deterministic, cancelable, non-secret tools are eligible by default;
+mutations, nondeterministic reads, secret-bearing calls, expired results, and
+argument mismatches fall back to ordinary execution. Speculative results are
+claimed by a digest over session generation, tool/version identity, canonical
+arguments, and multiplicity, so a shadow call cannot satisfy a different real
+call.
+
+`deploy/cluster/bench-spec-tool.py` is the end-to-end acceptance harness. It
+runs a normal target tool round trip, then races the same target against a
+short programmatic shadow projection on separately configurable capacity. The
+only benchmark tool is a delayed local SHA-256 operation. A run passes semantic
+acceptance only when the shadow and target calls match, both final answers equal
+the exact tool result, and speculative and baseline trajectories are identical.
+Promotion additionally requires at least 1.05x median end-to-end speedup; a
+semantically correct but slower run is retained as `promotion_status=hold`.
+
 Promotion proceeds in order: 524,288; 1,010,000; then the explicitly gated
 1.5M and 2M probes. Successful config parsing or KV allocation is not a pass.
 Each profile must finish warmup, local and LAN generation, an exact near-limit

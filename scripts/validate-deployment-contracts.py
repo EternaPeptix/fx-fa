@@ -269,6 +269,18 @@ require_text(
         "needle_offsets",
     ],
 )
+require_text(
+    "deploy/cluster/bench-spec-tool.py",
+    [
+        "apodex-spec-tool-v1",
+        "programmatic",
+        "speculative_hit",
+        '"tool_class": "pure_local"',
+        '"promotion_status"',
+        '"target_padding_units"',
+        '"tool_delay_ms"',
+    ],
+)
 
 benchmark = runpy.run_path(str(ROOT / "deploy/spark/bench-decode.py"))
 prompts = benchmark["PROMPTS"]
@@ -446,6 +458,7 @@ with tempfile.TemporaryDirectory(prefix="apodex-profile-test-") as temporary_val
     )
 
 executables = [
+    "deploy/cluster/bench-spec-tool.py",
     "deploy/mac/detached_process.py",
     "deploy/mac/checkpoint-preflight.sh",
     "deploy/mac/launch-reference.sh",
