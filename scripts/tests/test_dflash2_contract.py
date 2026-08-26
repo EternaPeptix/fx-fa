@@ -262,7 +262,8 @@ class DFlash2ContractTest(unittest.TestCase):
             "docker",
             "image",
             "inspect",
-            "ai.apodex.harness.revision",
+            "validate_runtime_image",
+            "--runtime-artifact",
             "--network",
             "host",
             "--gpus",
@@ -306,6 +307,75 @@ class DFlash2ContractTest(unittest.TestCase):
         self.assertIn("validate_harness_bundle", build)
         self.assertIn('harness=${harness_revision}', build)
         self.assertNotIn('ai.apodex.harness.revision=$(git', build)
+
+    def test_runtime_artifact_identity_survives_engine_local_id_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_value:
+            temporary = pathlib.Path(temporary_value)
+            archive = temporary / "runtime.tar.zst"
+            archive.write_bytes(b"portable-runtime-archive")
+            harness_revision = "a" * 40
+            build_revision = "b" * 40
+            image = {
+                "Id": "sha256:" + "1" * 64,
+                "Architecture": "arm64",
+                "Os": "linux",
+                "Created": "2026-08-26T20:49:35Z",
+                "Config": {
+                    "Cmd": ["/bin/bash"],
+                    "Env": ["PATH=/usr/bin"],
+                    "Labels": {
+                        "ai.apodex.nemo-automodel.revision": CONTRACT.NEMO_AUTOMODEL_REVISION,
+                        "ai.apodex.base-image.id": self.contract["runtime"]["base_image_id"],
+                        "ai.apodex.harness.revision": build_revision,
+                    },
+                    "WorkingDir": "/workspace",
+                },
+                "RootFS": {"Type": "layers", "Layers": ["sha256:" + "2" * 64]},
+            }
+            content = CONTRACT.image_content_descriptor(image)
+            artifact = {
+                "schema_version": 1,
+                "schema": CONTRACT.RUNTIME_ARTIFACT_SCHEMA,
+                "contract": {
+                    "id": self.contract["id"],
+                    "sha256": CONTRACT.sha256_file(self.contract_path),
+                },
+                "harness_revision": harness_revision,
+                "build_harness_revision": build_revision,
+                "image": {
+                    "tag": self.contract["runtime"]["image_tag"],
+                    "source_engine_image_id": image["Id"],
+                    "archive_config_sha256": "4" * 64,
+                    "content": content,
+                    "content_sha256": CONTRACT.canonical_json_sha256(content),
+                },
+                "archive": {
+                    "file": archive.name,
+                    "bytes": archive.stat().st_size,
+                    "sha256": CONTRACT.sha256_file(archive),
+                },
+            }
+            artifact["content_sha256"] = CONTRACT.canonical_json_sha256(artifact)
+            manifest = temporary / "runtime-artifact.json"
+            manifest.write_text(json.dumps(artifact), encoding="utf-8")
+            loaded = CONTRACT.validate_runtime_artifact(
+                manifest,
+                self.contract_path,
+                harness_revision,
+                archive_path=archive,
+            )
+            containerd_image = copy.deepcopy(image)
+            containerd_image["Id"] = "sha256:" + "3" * 64
+            containerd_image["Descriptor"] = {"digest": containerd_image["Id"]}
+            self.assertNotEqual(image["Id"], containerd_image["Id"])
+            self.assertEqual(
+                CONTRACT.image_content_descriptor(image),
+                CONTRACT.image_content_descriptor(containerd_image),
+            )
+            self.assertEqual(
+                containerd_image["Id"],
+                CONTRACT.validate_runtime_image(containerd_image, loaded, self.contract),
+            )
 
 
 if __name__ == "__main__":

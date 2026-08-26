@@ -467,6 +467,11 @@ require(
     == "e6fedc82ada3837518afc1e84705dd59fa0a75a13050314543d6328b64e9a73f",
     "DFlash2 state schema drift",
 )
+require(
+    dflash2_training["runtime"]["image_identity"]
+    == "artifact_archive_and_canonical_config_rootfs_v1",
+    "DFlash2 runtime image identity drift",
+)
 require(dflash2_training["training"]["world_size"] == 5, "DFlash2 world size drift")
 require(
     dflash2_training["training"]["strategy"] == "one_frozen_target_replica_per_spark_ddp_drafter_only",
@@ -580,6 +585,8 @@ require_text(
         '"nemo_automodel_revision": NEMO_AUTOMODEL_REVISION',
         "run_dflash2_draft_kernel_smoke",
         "run_qwen35_target_kernel_smoke",
+        "--runtime-artifact",
+        "validate_runtime_artifact",
     ],
 )
 require_text(
@@ -591,13 +598,15 @@ require_text(
         "require_idle_gpu",
         "APODEX_LIVE_WORKERS_VERIFIED_STOPPED",
         'choices=("benchmark", "smoke", "train")',
+        "--runtime-artifact",
     ],
 )
 require_text(
     "deploy/training/run-dflash2-rank.py",
     [
         '["docker", "image", "inspect", tag]',
-        '"ai.apodex.harness.revision"',
+        "validate_runtime_image",
+        '"--runtime-artifact"',
         '"--gpus"',
         '"--network"',
         '"no-new-privileges"',
@@ -612,6 +621,7 @@ require_text(
         "state_schema_sha256",
         "LATEST",
         "optimizer_tree_sha256",
+        '"runtime_artifact"',
     ],
 )
 require_text(
@@ -621,6 +631,7 @@ require_text(
         "exactly {WORLD_SIZE} rank receipts are required",
         "consolidated_tree_sha256",
         "optimizer_tree_sha256",
+        '"engine_local_image_id"',
     ],
 )
 require_text(
@@ -657,6 +668,11 @@ require_text(
         '"zstd", "-T0"',
         '"ai.apodex.harness.revision"',
         "archive_sha256",
+        "RUNTIME_ARTIFACT_SCHEMA",
+        "--reuse-existing-output",
+        "image_content_sha256",
+        "archive_config_sha256",
+        "inspect_docker_archive",
     ],
 )
 require_text(
@@ -664,8 +680,9 @@ require_text(
     [
         '"docker", "load"',
         '"zstd", "-d"',
-        "runtime archive digest drift",
-        "already names",
+        "validate_runtime_artifact",
+        "validate_runtime_image",
+        '"already_present"',
     ],
 )
 

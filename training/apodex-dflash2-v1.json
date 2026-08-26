@@ -45,6 +45,7 @@
     "base_image": "gb10-glm-5.2:v18-lmcache-dcp",
     "base_image_id": "sha256:a84933cbc3c23c6b7479aee86b4240c01472dfb12e1ece8b26b2b7ca2c38563d",
     "image_tag": "apodex-dflash2:automodel-6a61cc4-cu132",
+    "image_identity": "artifact_archive_and_canonical_config_rootfs_v1",
     "platform": "linux/arm64",
     "python": "3.12",
     "transformers": "5.12.1",

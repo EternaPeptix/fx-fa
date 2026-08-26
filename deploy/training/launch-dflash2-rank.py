@@ -122,6 +122,7 @@ def main() -> None:
     parser.add_argument("--harness-revision", required=True)
     parser.add_argument("--runtime-image-id", required=True)
     parser.add_argument("--runtime-receipt", type=pathlib.Path, required=True)
+    parser.add_argument("--runtime-artifact", type=pathlib.Path, required=True)
     parser.add_argument("--contract", type=pathlib.Path, default=DEFAULT_CONTRACT)
     parser.add_argument("--config", type=pathlib.Path, default=DEFAULT_CONFIG)
     parser.add_argument("--adapter", type=pathlib.Path, default=DEFAULT_ADAPTER)
@@ -151,10 +152,12 @@ def main() -> None:
     load_contract(contract_path)
     adapter_path = require_file(args.adapter, "--adapter")
     runtime_receipt_path = require_file(args.runtime_receipt, "--runtime-receipt")
+    runtime_artifact_path = require_file(args.runtime_artifact, "--runtime-artifact")
     validate_runtime_receipt(
         runtime_receipt_path,
         contract_path,
         adapter_path,
+        runtime_artifact_path,
         args.runtime_image_id,
         revision,
         expected_node_id=node["node_id"],

@@ -100,8 +100,9 @@ python3 deploy/training/validate-dflash2-data.py \
 The host Python is not the production training environment: it has no CUDA
 compiler and no qualified Flash Linear Attention stack. Build the pinned
 container runtime on one Spark while P/D remains live, then run the no-target-
-weight preflight and CUDA qualification probe. The probe binds the exact image
-ID, committed harness revision, and physical Spark node. It exercises
+weight preflight and CUDA qualification probe. The probe binds the portable
+runtime artifact, the engine-local image ID, committed harness revision, and
+physical Spark node. It exercises
 forward/backward through the production FlexAttention draft,
 dynamic convolution, pairwise selector, and a tiny Qwen3.5 linear-attention
 target path. It records the base image ID, AutoModel revision, adapter digest,
@@ -134,22 +135,25 @@ APODEX_HARNESS_REVISION_FILE="/home/jeweled/apodex-training/harness/$HARNESS_REV
 ```
 
 Build the runtime once, export it once, and import that same compressed Docker
-archive on the other Sparks. The import refuses a conflicting tag and checks
-the archive digest, exact image ID, base-image ID, AutoModel revision, and
-harness-revision label:
+archive on the other Sparks. Docker's classic and containerd image stores may
+show different engine-local IDs for identical content, so the artifact manifest
+binds the archive SHA-256 and a canonical fingerprint of the image config,
+labels, and RootFS layers. Import refuses a conflicting content fingerprint and
+checks the base-image ID, AutoModel revision, and build-harness label:
 
 ```bash
 python3 deploy/training/export-dflash2-runtime.py \
   --contract training/apodex-dflash2-v1.json \
   --harness-revision "$HARNESS_REVISION" \
-  --output /path/to/apodex-dflash2-runtime.tar.zst
+  --build-harness-revision "$BUILD_HARNESS_REVISION" \
+  --output /path/to/apodex-dflash2-runtime.tar.zst \
+  --manifest /path/to/APODEX_DFLASH2_RUNTIME_ARTIFACT.json
 
 python3 deploy/training/import-dflash2-runtime.py \
   --contract training/apodex-dflash2-v1.json \
   --harness-revision "$HARNESS_REVISION" \
-  --image-id "$RUNTIME_IMAGE_ID" \
-  --archive /path/to/apodex-dflash2-runtime.tar.zst \
-  --archive-sha256 "$RUNTIME_ARCHIVE_SHA256"
+  --artifact-manifest /path/to/APODEX_DFLASH2_RUNTIME_ARTIFACT.json \
+  --archive /path/to/apodex-dflash2-runtime.tar.zst
 ```
 
 Run the CUDA qualification independently on every Spark. Runtime receipts are
@@ -176,8 +180,8 @@ a singleton process group per rank: every Spark writes one complete local copy
 of the synchronized draft and optimizer. Global barriers keep checkpoint steps
 aligned, and final model hashes must match across all five copies.
 
-Each host runs `run-dflash2-rank.py` with its reviewed rank, the exact image ID,
-its own node-bound runtime receipt, and common data/collective receipts. The
+Each host runs `run-dflash2-rank.py` with its reviewed rank, its engine-local
+image ID, its own node-bound runtime receipt, and common artifact/data/collective receipts. The
 host wrapper independently inspects the Docker image and labels, requires a
 clean committed harness, mounts the target and data read-only, and starts the
 inner `torchrun` rank with host networking/UTS/IPC. It refuses to execute until
@@ -193,6 +197,7 @@ python3 deploy/training/run-dflash2-rank.py \
   --harness-revision "$HARNESS_REVISION" \
   --runtime-image-id "$RUNTIME_IMAGE_ID" \
   --runtime-receipt /path/to/runtime-spark-one.json \
+  --runtime-artifact /path/to/APODEX_DFLASH2_RUNTIME_ARTIFACT.json \
   --collective-receipt /path/to/rail-a.json \
   --model-dir /home/jeweled/apodex-models/Apodex-1.1-mini/62583b464707ad58848bc2ab066747d8d5b02533 \
   --train-data /path/to/smoke-data/train.jsonl \
@@ -228,8 +233,9 @@ python3 deploy/training/compare-dflash2-rank-receipts.py \
 ```
 
 The comparison fails unless ranks 0-4 are all present and agree on contract,
-harness, image, data, collective, optimizer step, config, state schema,
-consolidated model bytes, and optimizer bytes.
+harness, portable runtime artifact, data, collective, optimizer step, config,
+state schema, consolidated model bytes, and optimizer bytes. Engine-local image
+IDs remain node-specific evidence and need not match across Docker stores.
 
 ## 5. Materialization and promotion
 

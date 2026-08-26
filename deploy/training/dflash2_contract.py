@@ -14,7 +14,8 @@ from typing import Any
 CONTRACT_ID = "apodex-dflash2-v1"
 DATASET_SCHEMA = "apodex-dflash2-regenerated-v1"
 DATASET_MANIFEST_SCHEMA = "apodex-dflash2-dataset-manifest-v1"
-RUNTIME_RECEIPT_SCHEMA = "apodex-dflash2-runtime-probe-v1"
+RUNTIME_RECEIPT_SCHEMA = "apodex-dflash2-runtime-probe-v2"
+RUNTIME_ARTIFACT_SCHEMA = "apodex-dflash2-runtime-artifact-v1"
 HARNESS_BUNDLE_SCHEMA = "apodex-dflash2-harness-bundle-v1"
 MODEL_ID = "apodex/Apodex-1.1-mini"
 MODEL_REVISION = "62583b464707ad58848bc2ab066747d8d5b02533"
@@ -155,6 +156,11 @@ def validate_contract(contract: dict[str, Any]) -> None:
         fail("training strategy drift")
     if training.get("checkpoint_storage") != "complete_rank_local_copy_via_singleton_process_group":
         fail("checkpoint storage strategy drift")
+    runtime = contract.get("runtime")
+    if not isinstance(runtime, dict):
+        fail("contract omits runtime")
+    if runtime.get("image_identity") != "artifact_archive_and_canonical_config_rootfs_v1":
+        fail("runtime image identity strategy drift")
 
 
 def load_contract(path: pathlib.Path) -> dict[str, Any]:
@@ -216,6 +222,140 @@ def canonical_json_sha256(value: Any) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def image_content_descriptor(image: dict[str, Any]) -> dict[str, Any]:
+    """Return fields that are stable across Docker's classic and containerd stores."""
+    config = image.get("Config")
+    rootfs = image.get("RootFS")
+    if not isinstance(config, dict):
+        fail("Docker image omits Config")
+    if not isinstance(rootfs, dict) or rootfs.get("Type") != "layers":
+        fail("Docker image omits a layered RootFS")
+    layers = rootfs.get("Layers")
+    if (
+        not isinstance(layers, list)
+        or not layers
+        or not all(isinstance(layer, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", layer) for layer in layers)
+    ):
+        fail("Docker image RootFS layer inventory drift")
+    created = image.get("Created")
+    if not isinstance(created, str) or not created:
+        fail("Docker image omits Created")
+    if image.get("Architecture") != "arm64" or image.get("Os") != "linux":
+        fail("Docker image platform drift")
+    return {
+        "architecture": image["Architecture"],
+        "config": config,
+        "created": created,
+        "os": image["Os"],
+        "rootfs": {"layers": layers, "type": rootfs["Type"]},
+    }
+
+
+def validate_runtime_image(
+    image: dict[str, Any],
+    artifact: dict[str, Any],
+    contract: dict[str, Any],
+) -> str:
+    """Validate one engine-local image against a portable runtime artifact."""
+    image_id = image.get("Id")
+    if not isinstance(image_id, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+        fail("Docker image omits an engine-local ID")
+    artifact_image = artifact.get("image")
+    if not isinstance(artifact_image, dict):
+        fail("runtime artifact omits image identity")
+    descriptor = image_content_descriptor(image)
+    if descriptor != artifact_image.get("content"):
+        fail("Docker image canonical content drift")
+    if canonical_json_sha256(descriptor) != artifact_image.get("content_sha256"):
+        fail("Docker image canonical content digest drift")
+    labels = descriptor["config"].get("Labels")
+    expected_labels = {
+        "ai.apodex.nemo-automodel.revision": NEMO_AUTOMODEL_REVISION,
+        "ai.apodex.base-image.id": contract["runtime"]["base_image_id"],
+        "ai.apodex.harness.revision": artifact["build_harness_revision"],
+    }
+    if not isinstance(labels, dict):
+        fail("Docker image omits provenance labels")
+    for key, expected in expected_labels.items():
+        if labels.get(key) != expected:
+            fail(f"Docker image label drift: {key}")
+    return image_id
+
+
+def validate_runtime_artifact(
+    path: pathlib.Path,
+    contract_path: pathlib.Path,
+    harness_revision: str,
+    *,
+    archive_path: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    artifact = load_json(path, "DFlash2 runtime artifact")
+    contract = load_contract(contract_path)
+    if artifact.get("schema_version") != 1 or artifact.get("schema") != RUNTIME_ARTIFACT_SCHEMA:
+        fail("runtime artifact identity drift")
+    expected_content = artifact.get("content_sha256")
+    content = dict(artifact)
+    content.pop("content_sha256", None)
+    if expected_content != canonical_json_sha256(content):
+        fail("runtime artifact content digest drift")
+    if artifact.get("harness_revision") != harness_revision or not re.fullmatch(
+        r"[0-9a-f]{40}", harness_revision
+    ):
+        fail("runtime artifact operational harness revision drift")
+    build_revision = artifact.get("build_harness_revision")
+    if not isinstance(build_revision, str) or not re.fullmatch(r"[0-9a-f]{40}", build_revision):
+        fail("runtime artifact build harness revision drift")
+    expected_contract = {"id": contract["id"], "sha256": sha256_file(contract_path)}
+    if artifact.get("contract") != expected_contract:
+        fail("runtime artifact contract drift")
+    image = artifact.get("image")
+    if not isinstance(image, dict) or image.get("tag") != contract["runtime"]["image_tag"]:
+        fail("runtime artifact image tag drift")
+    source_id = image.get("source_engine_image_id")
+    if not isinstance(source_id, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", source_id):
+        fail("runtime artifact source engine image ID drift")
+    archive_config_sha256 = image.get("archive_config_sha256")
+    if not isinstance(archive_config_sha256, str) or not re.fullmatch(
+        r"[0-9a-f]{64}", archive_config_sha256
+    ):
+        fail("runtime artifact archive config digest drift")
+    descriptor = image.get("content")
+    if not isinstance(descriptor, dict) or canonical_json_sha256(descriptor) != image.get("content_sha256"):
+        fail("runtime artifact image content drift")
+    descriptor_rootfs = descriptor.get("rootfs")
+    source_image = {
+        "Id": source_id,
+        "Config": descriptor.get("config"),
+        "RootFS": {
+            "Type": descriptor_rootfs.get("type") if isinstance(descriptor_rootfs, dict) else None,
+            "Layers": descriptor_rootfs.get("layers") if isinstance(descriptor_rootfs, dict) else None,
+        },
+        "Created": descriptor.get("created"),
+        "Architecture": descriptor.get("architecture"),
+        "Os": descriptor.get("os"),
+    }
+    validate_runtime_image(source_image, artifact, contract)
+    archive = artifact.get("archive")
+    if not isinstance(archive, dict):
+        fail("runtime artifact omits archive identity")
+    if not isinstance(archive.get("file"), str) or pathlib.PurePosixPath(archive["file"]).name != archive["file"]:
+        fail("runtime artifact archive filename drift")
+    if not isinstance(archive.get("bytes"), int) or isinstance(archive.get("bytes"), bool) or archive["bytes"] <= 0:
+        fail("runtime artifact archive size drift")
+    if not isinstance(archive.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", archive["sha256"]):
+        fail("runtime artifact archive digest drift")
+    if archive_path is not None:
+        archive_path = archive_path.expanduser().resolve()
+        if (
+            not archive_path.is_file()
+            or archive_path.name != archive["file"]
+            or archive_path.stat().st_size != archive["bytes"]
+            or sha256_file(archive_path) != archive["sha256"]
+        ):
+            fail("runtime artifact archive file drift")
+    return artifact
+
+
 def validate_harness_bundle(repo_root: pathlib.Path, harness_revision: str) -> dict[str, Any] | None:
     """Validate a Git checkout or every file in a packaged deployment bundle."""
     repo_root = repo_root.expanduser().resolve()
@@ -258,6 +398,7 @@ def validate_runtime_receipt(
     path: pathlib.Path,
     contract_path: pathlib.Path,
     adapter_path: pathlib.Path,
+    runtime_artifact_path: pathlib.Path,
     image_id: str,
     harness_revision: str,
     *,
@@ -269,12 +410,26 @@ def validate_runtime_receipt(
         fail("expected harness revision is invalid")
     receipt = load_json(path, "DFlash2 runtime receipt")
     contract = load_contract(contract_path)
-    if receipt.get("schema_version") != 1 or receipt.get("schema") != RUNTIME_RECEIPT_SCHEMA:
+    artifact = validate_runtime_artifact(
+        runtime_artifact_path,
+        contract_path,
+        harness_revision,
+    )
+    if receipt.get("schema_version") != 2 or receipt.get("schema") != RUNTIME_RECEIPT_SCHEMA:
         fail("runtime receipt identity drift")
     if receipt.get("status") != "pass_no_target_weight_allocation":
         fail("runtime receipt did not pass")
     if receipt.get("runtime_image_id") != image_id:
         fail("runtime receipt image ID drift")
+    expected_artifact = {
+        "sha256": sha256_file(runtime_artifact_path),
+        "archive_sha256": artifact["archive"]["sha256"],
+        "image_content_sha256": artifact["image"]["content_sha256"],
+        "archive_config_sha256": artifact["image"]["archive_config_sha256"],
+        "build_harness_revision": artifact["build_harness_revision"],
+    }
+    if receipt.get("runtime_artifact") != expected_artifact:
+        fail("runtime receipt artifact identity drift")
     if receipt.get("harness_revision") != harness_revision:
         fail("runtime receipt harness revision drift")
     if receipt.get("nemo_automodel_revision") != NEMO_AUTOMODEL_REVISION:

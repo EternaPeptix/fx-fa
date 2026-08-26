@@ -33,7 +33,7 @@ from training_cluster import (
 
 SCRIPT_DIR = pathlib.Path(__file__).resolve().parent
 REPO_ROOT = SCRIPT_DIR.parents[1]
-RECEIPT_SCHEMA = "apodex-dflash2-rank-checkpoint-v1"
+RECEIPT_SCHEMA = "apodex-dflash2-rank-checkpoint-v2"
 
 
 def fail(message: str) -> None:
@@ -227,6 +227,7 @@ def main() -> None:
     parser.add_argument("--harness-revision", required=True)
     parser.add_argument("--runtime-image-id", required=True)
     parser.add_argument("--runtime-receipt", type=pathlib.Path, required=True)
+    parser.add_argument("--runtime-artifact", type=pathlib.Path, required=True)
     parser.add_argument("--collective-receipt", type=pathlib.Path, required=True)
     parser.add_argument("--dataset-manifest", type=pathlib.Path, required=True)
     parser.add_argument("--train-data", type=pathlib.Path, required=True)
@@ -248,10 +249,12 @@ def main() -> None:
     validate_harness_bundle(REPO_ROOT, actual_revision)
     validate_local_node(topology, args.network_profile, args.node_rank)
     runtime_receipt_path = args.runtime_receipt.expanduser().resolve()
-    validate_runtime_receipt(
+    runtime_artifact_path = args.runtime_artifact.expanduser().resolve()
+    runtime_probe = validate_runtime_receipt(
         runtime_receipt_path,
         contract_path,
         SCRIPT_DIR / "apodex_dflash2_recipe.py",
+        runtime_artifact_path,
         args.runtime_image_id,
         actual_revision,
         expected_node_id=node["node_id"],
@@ -286,7 +289,7 @@ def main() -> None:
         fail("checkpoint omits the reviewed config snapshot")
 
     receipt = {
-        "schema_version": 1,
+        "schema_version": 2,
         "schema": RECEIPT_SCHEMA,
         "status": "pass_complete_rank_local_copy",
         "mode": args.mode,
@@ -294,6 +297,7 @@ def main() -> None:
         "contract": {"id": contract["id"], "sha256": sha256_file(contract_path)},
         "harness_revision": actual_revision,
         "runtime_image_id": args.runtime_image_id,
+        "runtime_artifact": runtime_probe["runtime_artifact"],
         "bindings": {
             "runtime_receipt_sha256": sha256_file(runtime_receipt_path),
             "collective_receipt_sha256": sha256_file(collective_receipt_path),

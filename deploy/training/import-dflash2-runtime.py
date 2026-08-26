@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Import a DFlash2 image archive and require its exact ID and provenance labels."""
+"""Import DFlash2 and require portable config/RootFS identity plus provenance."""
 
 from __future__ import annotations
 
@@ -9,7 +9,13 @@ import pathlib
 import re
 import subprocess
 
-from dflash2_contract import NEMO_AUTOMODEL_REVISION, load_contract, sha256_file
+from dflash2_contract import (
+    load_contract,
+    validate_harness_bundle,
+    validate_runtime_artifact,
+    validate_runtime_image,
+)
+from training_cluster import resolve_harness_revision
 
 
 def fail(message: str) -> None:
@@ -34,50 +40,46 @@ def inspect_image(tag: str) -> dict | None:
     return payload[0]
 
 
-def validate_image(image: dict, contract: dict, image_id: str, harness_revision: str) -> None:
-    if image.get("Id") != image_id:
-        fail(f"loaded image ID drift: {image.get('Id')} != {image_id}")
-    labels = image.get("Config", {}).get("Labels", {})
-    expected = {
-        "ai.apodex.nemo-automodel.revision": NEMO_AUTOMODEL_REVISION,
-        "ai.apodex.base-image.id": contract["runtime"]["base_image_id"],
-        "ai.apodex.harness.revision": harness_revision,
-    }
-    if not isinstance(labels, dict):
-        fail("loaded image omits labels")
-    for key, value in expected.items():
-        if labels.get(key) != value:
-            fail(f"loaded image label drift: {key}")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--contract", type=pathlib.Path, required=True)
     parser.add_argument("--harness-revision", required=True)
-    parser.add_argument("--image-id", required=True)
+    parser.add_argument("--artifact-manifest", type=pathlib.Path, required=True)
     parser.add_argument("--archive", type=pathlib.Path, required=True)
-    parser.add_argument("--archive-sha256", required=True)
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.harness_revision):
         fail("invalid harness revision")
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", args.image_id):
-        fail("invalid exact image ID")
-    if not re.fullmatch(r"[0-9a-f]{64}", args.archive_sha256):
-        fail("invalid archive digest")
-    contract = load_contract(args.contract.expanduser().resolve())
+    repo_root = pathlib.Path(__file__).resolve().parents[2]
+    actual_revision = resolve_harness_revision(repo_root)
+    if actual_revision != args.harness_revision:
+        fail(f"harness revision drift: {actual_revision} != {args.harness_revision}")
+    validate_harness_bundle(repo_root, actual_revision)
+    contract_path = args.contract.expanduser().resolve()
+    contract = load_contract(contract_path)
     archive = args.archive.expanduser().resolve()
-    if not archive.is_file() or sha256_file(archive) != args.archive_sha256:
-        fail("runtime archive digest drift")
+    artifact_path = args.artifact_manifest.expanduser().resolve()
+    artifact = validate_runtime_artifact(
+        artifact_path,
+        contract_path,
+        actual_revision,
+        archive_path=archive,
+    )
     tag = contract["runtime"]["image_tag"]
     existing = inspect_image(tag)
     if existing is not None:
-        if existing.get("Id") == args.image_id:
-            validate_image(existing, contract, args.image_id, args.harness_revision)
-            print(json.dumps({"status": "already_present", "image_tag": tag, "image_id": args.image_id}))
-            return
-        fail(
-            f"runtime tag {tag} already names {existing.get('Id')}; archive or remove only that tag before import"
+        local_id = validate_runtime_image(existing, artifact, contract)
+        print(
+            json.dumps(
+                {
+                    "status": "already_present",
+                    "image_tag": tag,
+                    "engine_local_image_id": local_id,
+                    "image_content_sha256": artifact["image"]["content_sha256"],
+                },
+                sort_keys=True,
+            )
         )
+        return
 
     zstd = subprocess.Popen(["zstd", "-d", "-q", "-c", str(archive)], stdout=subprocess.PIPE)
     assert zstd.stdout is not None
@@ -89,8 +91,18 @@ def main() -> None:
     image = inspect_image(tag)
     if image is None:
         fail(f"docker load did not create the expected tag: {tag}")
-    validate_image(image, contract, args.image_id, args.harness_revision)
-    print(json.dumps({"status": "imported", "image_tag": tag, "image_id": args.image_id}, sort_keys=True))
+    local_id = validate_runtime_image(image, artifact, contract)
+    print(
+        json.dumps(
+            {
+                "status": "imported",
+                "image_tag": tag,
+                "engine_local_image_id": local_id,
+                "image_content_sha256": artifact["image"]["content_sha256"],
+            },
+            sort_keys=True,
+        )
+    )
 
 
 if __name__ == "__main__":

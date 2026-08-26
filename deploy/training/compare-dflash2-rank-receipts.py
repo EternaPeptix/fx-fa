@@ -14,8 +14,8 @@ from dflash2_contract import canonical_json_sha256, load_json, sha256_file
 from training_cluster import WORLD_SIZE
 
 
-RANK_RECEIPT_SCHEMA = "apodex-dflash2-rank-checkpoint-v1"
-CLUSTER_RECEIPT_SCHEMA = "apodex-dflash2-cluster-checkpoint-v1"
+RANK_RECEIPT_SCHEMA = "apodex-dflash2-rank-checkpoint-v2"
+CLUSTER_RECEIPT_SCHEMA = "apodex-dflash2-cluster-checkpoint-v2"
 
 
 def fail(message: str) -> None:
@@ -58,7 +58,7 @@ def main() -> None:
         if expected_content != canonical_json_sha256(content):
             fail(f"rank receipt content digest drift: {path}")
         if (
-            value.get("schema_version") != 1
+            value.get("schema_version") != 2
             or value.get("schema") != RANK_RECEIPT_SCHEMA
             or value.get("status") != "pass_complete_rank_local_copy"
         ):
@@ -74,7 +74,7 @@ def main() -> None:
         ("mode",),
         ("contract",),
         ("harness_revision",),
-        ("runtime_image_id",),
+        ("runtime_artifact",),
         ("bindings", "collective_receipt_sha256"),
         ("bindings", "dataset_manifest_sha256"),
         ("checkpoint", "name"),
@@ -108,17 +108,18 @@ def main() -> None:
             "node_id": value["node"]["node_id"],
             "receipt_sha256": sha256_file(path),
             "runtime_receipt_sha256": value["bindings"]["runtime_receipt_sha256"],
+            "engine_local_image_id": value["runtime_image_id"],
         }
         for path, value in sorted(rows, key=lambda item: item[1]["node"]["rank"])
     ]
     cluster = {
-        "schema_version": 1,
+        "schema_version": 2,
         "schema": CLUSTER_RECEIPT_SCHEMA,
         "status": "pass_five_matching_rank_local_copies",
         "mode": reference["mode"],
         "contract": reference["contract"],
         "harness_revision": reference["harness_revision"],
-        "runtime_image_id": reference["runtime_image_id"],
+        "runtime_artifact": reference["runtime_artifact"],
         "world_size": WORLD_SIZE,
         "ranks": rank_inventory,
         "checkpoint": {

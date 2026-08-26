@@ -15,7 +15,13 @@ import socket
 import tempfile
 from typing import Any
 
-from dflash2_contract import NEMO_AUTOMODEL_REVISION, load_contract, sha256_file, validate_harness_bundle
+from dflash2_contract import (
+    NEMO_AUTOMODEL_REVISION,
+    load_contract,
+    sha256_file,
+    validate_harness_bundle,
+    validate_runtime_artifact,
+)
 from training_cluster import resolve_harness_revision
 
 
@@ -181,11 +187,13 @@ def main() -> None:
     parser.add_argument("--adapter", type=pathlib.Path, required=True)
     parser.add_argument("--image-id", required=True)
     parser.add_argument("--harness-revision", required=True)
+    parser.add_argument("--runtime-artifact", type=pathlib.Path, required=True)
     parser.add_argument("--receipt", type=pathlib.Path)
     parser.add_argument("--require-cuda", action="store_true")
     args = parser.parse_args()
 
-    contract = load_contract(args.contract.expanduser().resolve())
+    contract_path = args.contract.expanduser().resolve()
+    contract = load_contract(contract_path)
     if not args.image_id.startswith("sha256:") or len(args.image_id) != 71:
         fail("--image-id must be an exact sha256 Docker image ID")
     if os.environ.get("APODEX_NEMO_AUTOMODEL_REVISION") != NEMO_AUTOMODEL_REVISION:
@@ -198,6 +206,12 @@ def main() -> None:
             f"{args.harness_revision} != {actual_harness_revision}"
         )
     validate_harness_bundle(repo_root, actual_harness_revision)
+    artifact_path = args.runtime_artifact.expanduser().resolve()
+    artifact = validate_runtime_artifact(
+        artifact_path,
+        contract_path,
+        actual_harness_revision,
+    )
 
     import torch
     import transformers
@@ -296,13 +310,20 @@ def main() -> None:
             cuda["peak_memory_allocated"] = torch.cuda.max_memory_allocated(index)
 
     receipt = {
-        "schema_version": 1,
-        "schema": "apodex-dflash2-runtime-probe-v1",
+        "schema_version": 2,
+        "schema": "apodex-dflash2-runtime-probe-v2",
         "status": "pass_no_target_weight_allocation",
         "runtime_image_id": args.image_id,
+        "runtime_artifact": {
+            "sha256": sha256_file(artifact_path),
+            "archive_sha256": artifact["archive"]["sha256"],
+            "image_content_sha256": artifact["image"]["content_sha256"],
+            "archive_config_sha256": artifact["image"]["archive_config_sha256"],
+            "build_harness_revision": artifact["build_harness_revision"],
+        },
         "harness_revision": actual_harness_revision,
         "nemo_automodel_revision": NEMO_AUTOMODEL_REVISION,
-        "contract": {"id": contract["id"], "sha256": sha256_file(args.contract.expanduser().resolve())},
+        "contract": {"id": contract["id"], "sha256": sha256_file(contract_path)},
         "platform": {
             "machine": platform.machine(),
             "python": platform.python_version(),

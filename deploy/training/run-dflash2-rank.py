@@ -17,6 +17,8 @@ from dflash2_contract import (
     load_contract,
     validate_dataset_manifest,
     validate_harness_bundle,
+    validate_runtime_artifact,
+    validate_runtime_image,
     validate_runtime_receipt,
 )
 from training_cluster import (
@@ -104,6 +106,7 @@ def main() -> None:
     parser.add_argument("--harness-revision", required=True)
     parser.add_argument("--runtime-image-id", required=True)
     parser.add_argument("--runtime-receipt", type=pathlib.Path, required=True)
+    parser.add_argument("--runtime-artifact", type=pathlib.Path, required=True)
     parser.add_argument("--collective-receipt", type=pathlib.Path, required=True)
     parser.add_argument("--contract", type=pathlib.Path, default=DEFAULT_CONTRACT)
     parser.add_argument("--topology", type=pathlib.Path, default=DEFAULT_TOPOLOGY)
@@ -131,22 +134,18 @@ def main() -> None:
         fail(f"harness revision drift: {args.harness_revision} != {actual_revision}")
     require_clean_checkout(REPO_ROOT)
     validate_harness_bundle(REPO_ROOT, actual_revision)
+    runtime_artifact = require_file(args.runtime_artifact, "--runtime-artifact")
+    artifact = validate_runtime_artifact(
+        runtime_artifact,
+        contract_path,
+        actual_revision,
+    )
 
     image_tag = contract["runtime"]["image_tag"]
     image = inspect_image(image_tag)
-    if image.get("Id") != args.runtime_image_id:
-        fail(f"runtime image ID drift: {image.get('Id')} != {args.runtime_image_id}")
-    labels = image.get("Config", {}).get("Labels", {})
-    expected_labels = {
-        "ai.apodex.nemo-automodel.revision": NEMO_AUTOMODEL_REVISION,
-        "ai.apodex.base-image.id": contract["runtime"]["base_image_id"],
-        "ai.apodex.harness.revision": actual_revision,
-    }
-    if not isinstance(labels, dict):
-        fail("runtime image omits labels")
-    for key, expected in expected_labels.items():
-        if labels.get(key) != expected:
-            fail(f"runtime image label drift: {key}")
+    local_image_id = validate_runtime_image(image, artifact, contract)
+    if local_image_id != args.runtime_image_id:
+        fail(f"runtime engine-local image ID drift: {local_image_id} != {args.runtime_image_id}")
 
     adapter_path = SCRIPT_DIR / "apodex_dflash2_recipe.py"
     runtime_receipt = require_file(args.runtime_receipt, "--runtime-receipt")
@@ -154,6 +153,7 @@ def main() -> None:
         runtime_receipt,
         contract_path,
         adapter_path,
+        runtime_artifact,
         args.runtime_image_id,
         actual_revision,
         expected_node_id=node["node_id"],
@@ -247,6 +247,7 @@ def main() -> None:
         command.extend(["--group-add", str(device_gid)])
     mount(command, REPO_ROOT, "/workspace/apodex-reference", True)
     mount(command, runtime_receipt, "/runtime-receipt.json", True)
+    mount(command, runtime_artifact, "/runtime-artifact.json", True)
     mount(command, collective_receipt.parent, container_receipt_dir, False)
     if args.mode != "benchmark":
         assert model_dir and train_data and validation_data and train_errors and validation_errors
@@ -278,6 +279,8 @@ def main() -> None:
             args.runtime_image_id,
             "--runtime-receipt",
             "/runtime-receipt.json",
+            "--runtime-artifact",
+            "/runtime-artifact.json",
             "--contract",
             "/workspace/apodex-reference/training/apodex-dflash2-v1.json",
             "--adapter",
@@ -344,6 +347,7 @@ def main() -> None:
             validation_command.extend(["--group-add", str(device_gid)])
         mount(validation_command, REPO_ROOT, "/workspace/apodex-reference", True)
         mount(validation_command, runtime_receipt, "/runtime-receipt.json", True)
+        mount(validation_command, runtime_artifact, "/runtime-artifact.json", True)
         mount(validation_command, collective_receipt.parent, container_receipt_dir, True)
         mount(validation_command, model_dir, "/models/target", True)
         mount(validation_command, train_data, "/training-data/train.jsonl", True)
@@ -375,6 +379,8 @@ def main() -> None:
                 args.runtime_image_id,
                 "--runtime-receipt",
                 "/runtime-receipt.json",
+                "--runtime-artifact",
+                "/runtime-artifact.json",
                 "--collective-receipt",
                 f"{container_receipt_dir}/{collective_receipt.name}",
                 "--dataset-manifest",
