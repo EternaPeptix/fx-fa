@@ -68,6 +68,11 @@ def main() -> None:
     environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"
     environment.pop("HOST_IP", None)
     environment.pop("WITH_NVIDIA_PEERMEM", None)
+    log_level = os.environ.get("APODEX_LOG_LEVEL", "info").strip().lower()
+    if log_level not in {"debug", "info", "warning", "error"}:
+        fail(
+            "APODEX_LOG_LEVEL must be one of debug, info, warning, or error"
+        )
 
     subprocess.run([str(script_dir / "checkpoint-preflight.sh")], check=True, env=environment)
     subprocess.run(
@@ -142,7 +147,7 @@ def main() -> None:
         "--enable-cache-report",
         "--enable-metrics",
         "--log-level",
-        "info",
+        log_level,
         "--disaggregation-mode",
         args.role,
         "--disaggregation-transfer-backend",
