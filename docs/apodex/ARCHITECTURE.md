@@ -87,7 +87,9 @@ those 28 manifest paths and implements HTTP byte ranges without directory
 listing. `deploy/spark/fetch-checkpoint.sh` writes each transfer to an
 `*.incomplete` path, resumes from its exact byte offset, checks the individual
 SHA-256 digest, and only then promotes it to the final filename. Multiple
-disjoint file lists may run concurrently; the complete Spark preflight remains
+disjoint file lists may run concurrently. The checked-in `transfer-rail-a.files`
+and `transfer-rail-b.files` cover all 28 paths exactly once and balance the
+weight bytes across both RoCE links; the complete Spark preflight remains
 mandatory after every transfer.
 
 The checkpoint index contains 1,811 tensors, including 785 tensors under the

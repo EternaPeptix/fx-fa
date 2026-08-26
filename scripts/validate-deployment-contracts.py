@@ -60,6 +60,14 @@ require(len(manifest_entries) == 28, "checkpoint manifest must contain 28 unique
 require("model-00015-of-00015.safetensors" in manifest_entries, "checkpoint manifest omits MTP shard")
 require("tokenizer.json" in manifest_entries, "checkpoint manifest omits tokenizer")
 
+rail_files = []
+for relative in ("deploy/spark/transfer-rail-a.files", "deploy/spark/transfer-rail-b.files"):
+    selected = [line.strip() for line in (ROOT / relative).read_text(encoding="utf-8").splitlines() if line.strip()]
+    require(len(selected) == len(set(selected)), f"duplicate path inside {relative}")
+    rail_files.extend(selected)
+require(len(rail_files) == len(set(rail_files)), "dual-rail transfer lists overlap")
+require(set(rail_files) == set(manifest_entries), "dual-rail transfer lists must cover the checkpoint exactly")
+
 lock = {}
 for line_number, raw_line in enumerate((ROOT / mac["package_lock"]).read_text(encoding="utf-8").splitlines(), 1):
     line = raw_line.strip()
