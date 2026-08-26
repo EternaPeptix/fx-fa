@@ -175,6 +175,9 @@ require_text(
         "reference-stack-inventory.py",
         "runtime-preflight.py",
         "--no-same-owner",
+        "python3 -m http.server",
+        "sha256sum",
+        "transferred archive digest mismatch",
         "RekeyLimit=16G",
     ],
 )

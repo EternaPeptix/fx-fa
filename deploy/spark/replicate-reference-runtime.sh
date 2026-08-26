@@ -7,6 +7,9 @@ source_site="${APODEX_REPLICA_SOURCE_SITE:-/home/jeweled/.local/lib/python3.12/s
 target_site="${APODEX_REPLICA_TARGET_SITE:-/home/jeweled/.local/lib/python3.12/site-packages}"
 target="${APODEX_REPLICA_TARGET:-}"
 target_user="${APODEX_REPLICA_TARGET_USER:-jeweled}"
+source_address="${APODEX_REPLICA_SOURCE_ADDRESS:-10.20.1.12}"
+source_port="${APODEX_REPLICA_SOURCE_PORT:-18093}"
+archive_dir="${APODEX_REPLICA_ARCHIVE_DIR:-/home/jeweled/apodex-packages/reference-runtime}"
 
 if [[ -z "${target}" ]]; then
   printf 'replicate-reference-runtime: set APODEX_REPLICA_TARGET to the target RoCE IPv4 address\n' >&2
@@ -14,6 +17,14 @@ if [[ -z "${target}" ]]; then
 fi
 if [[ ! "${target}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
   printf 'replicate-reference-runtime: target must be an IPv4 address\n' >&2
+  exit 1
+fi
+if [[ ! "${source_address}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+  printf 'replicate-reference-runtime: source address must be an IPv4 address\n' >&2
+  exit 1
+fi
+if [[ ! "${source_port}" =~ ^[0-9]+$ ]] || (( source_port < 1024 || source_port > 65535 )); then
+  printf 'replicate-reference-runtime: source port must be between 1024 and 65535\n' >&2
   exit 1
 fi
 if [[ "${target_user}" != "jeweled" ]]; then
@@ -29,6 +40,8 @@ ssh_options=(
   -o BatchMode=yes
   -o ConnectTimeout=10
   -o RekeyLimit=16G
+  -o ServerAliveCountMax=12
+  -o ServerAliveInterval=10
   -o StrictHostKeyChecking=accept-new
 )
 remote="${target_user}@${target}"
@@ -52,16 +65,94 @@ source_inventory="$({
     "${source_site}" \
     --contract "${contract}"
 })"
+inventory_digest="$(
+  printf '%s' "${source_inventory}" \
+    | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["inventory_sha256"])'
+)"
+if [[ ! "${inventory_digest}" =~ ^[0-9a-f]{64}$ ]]; then
+  printf 'replicate-reference-runtime: invalid source inventory digest\n' >&2
+  exit 1
+fi
 
-tar \
-  --create \
-  --file=- \
-  --directory="${source_site}" \
-  --exclude='*/__pycache__' \
-  --exclude='*.pyc' \
-  . \
-  | ssh "${ssh_options[@]}" "${remote}" \
-      tar --extract --file=- --directory="${temporary}" --no-same-owner
+mkdir -p -- "${archive_dir}"
+archive_name="sglang-reference-${inventory_digest}.tar"
+archive_path="${archive_dir}/${archive_name}"
+archive_digest_path="${archive_path}.sha256"
+if [[ ! -f "${archive_path}" ]]; then
+  archive_temporary="$(mktemp "${archive_path}.incomplete.XXXXXX")"
+  tar \
+    --create \
+    --file="${archive_temporary}" \
+    --directory="${source_site}" \
+    --exclude='*/__pycache__' \
+    --exclude='*.pyc' \
+    .
+  archive_digest="$(sha256sum -- "${archive_temporary}" | awk '{ print $1 }')"
+  printf '%s\n' "${archive_digest}" > "${archive_digest_path}.incomplete"
+  mv -- "${archive_temporary}" "${archive_path}"
+  mv -- "${archive_digest_path}.incomplete" "${archive_digest_path}"
+fi
+if [[ ! -f "${archive_digest_path}" ]]; then
+  printf 'replicate-reference-runtime: archive digest is missing\n' >&2
+  exit 1
+fi
+archive_digest="$(tr -d '[:space:]' < "${archive_digest_path}")"
+if [[ ! "${archive_digest}" =~ ^[0-9a-f]{64}$ ]]; then
+  printf 'replicate-reference-runtime: invalid archive digest\n' >&2
+  exit 1
+fi
+observed_archive_digest="$(sha256sum -- "${archive_path}" | awk '{ print $1 }')"
+if [[ "${observed_archive_digest}" != "${archive_digest}" ]]; then
+  printf 'replicate-reference-runtime: cached archive digest mismatch\n' >&2
+  exit 1
+fi
+
+server_log="${archive_dir}/http-${source_port}.log"
+PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m http.server \
+  "${source_port}" \
+  --bind "${source_address}" \
+  --directory "${archive_dir}" \
+  > "${server_log}" 2>&1 &
+server_pid="$!"
+cleanup_server() {
+  if kill -0 "${server_pid}" 2>/dev/null; then
+    kill "${server_pid}"
+    wait "${server_pid}" 2>/dev/null || true
+  fi
+}
+trap cleanup_server EXIT
+sleep 1
+if ! kill -0 "${server_pid}" 2>/dev/null; then
+  printf 'replicate-reference-runtime: source archive server failed to start\n' >&2
+  exit 1
+fi
+
+archive_url="http://${source_address}:${source_port}/${archive_name}"
+curl --fail --silent --show-error --head "${archive_url}" >/dev/null
+target_archive_dir="/home/jeweled/apodex-packages/reference-runtime"
+target_archive="${target_archive_dir}/${archive_name}.incomplete"
+ssh "${ssh_options[@]}" "${remote}" mkdir -p -- "${target_archive_dir}"
+ssh "${ssh_options[@]}" "${remote}" \
+  curl \
+    --fail \
+    --location \
+    --retry 5 \
+    --retry-all-errors \
+    --silent \
+    --show-error \
+    --output "${target_archive}" \
+    "${archive_url}"
+target_archive_digest="$(
+  ssh "${ssh_options[@]}" "${remote}" sha256sum -- "${target_archive}" \
+    | awk '{ print $1 }'
+)"
+if [[ "${target_archive_digest}" != "${archive_digest}" ]]; then
+  printf 'replicate-reference-runtime: transferred archive digest mismatch\n' >&2
+  exit 1
+fi
+
+ssh "${ssh_options[@]}" "${remote}" \
+  tar --extract --file="${target_archive}" --directory="${temporary}" --no-same-owner
 
 target_inventory="$(
   ssh "${ssh_options[@]}" "${remote}" \
@@ -89,7 +180,9 @@ ssh "${ssh_options[@]}" "${remote}" \
   /usr/bin/python3 \
   "${script_dir}/runtime-preflight.py" \
   "${contract}"
+ssh "${ssh_options[@]}" "${remote}" rm -- "${target_archive}"
 
-printf 'replicate-reference-runtime: target=%s inventory=%s status=INSTALLED\n' \
+printf 'replicate-reference-runtime: target=%s inventory=%s archive=%s status=INSTALLED\n' \
   "${target}" \
-  "$(printf '%s' "${source_inventory}" | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["inventory_sha256"])')"
+  "${inventory_digest}" \
+  "${archive_digest}"
