@@ -174,7 +174,7 @@ require_text(
         "mktemp -d",
         "reference-stack-inventory.py",
         "runtime-preflight.py",
-        "--hard-links",
+        "--archive",
     ],
 )
 require_text(

@@ -54,7 +54,6 @@ source_inventory="$({
 
 rsync \
   --archive \
-  --hard-links \
   --human-readable \
   --info=stats2 \
   --exclude='__pycache__/' \
