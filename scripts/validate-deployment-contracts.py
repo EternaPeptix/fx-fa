@@ -220,6 +220,9 @@ require_text(
         "APODEX_ALLOW_PD_BIND",
     ],
 )
+router_source = (ROOT / "deploy/spark/launch-pd-router.py").read_text(encoding="utf-8")
+require('str(topology_path),' not in router_source, "router must use package-only P/D preflight")
+require('router["node_id"],' not in router_source, "router must not run a worker CUDA transport probe")
 require('"--json-log"' not in (ROOT / "deploy/spark/launch-pd-router.py").read_text(encoding="utf-8"), "router 0.3.2 does not support --json-log")
 require_text(
     "deploy/spark/probe-pd.py",

@@ -35,8 +35,6 @@ def main() -> None:
             str(script_dir / "pd-runtime-preflight.py"),
             str(contract_path),
             str(site_packages),
-            str(topology_path),
-            router["node_id"],
         ],
         check=True,
         env=environment,
