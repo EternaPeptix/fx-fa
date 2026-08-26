@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "yarn-1500k-exp",
+  "status": "experimental",
+  "advertised_max_tokens": 1500000,
+  "experimental": true,
+  "text_config": {
+    "max_position_embeddings": 1500000,
+    "rope_parameters": {
+      "mrope_interleaved": true,
+      "mrope_section": [11, 11, 10],
+      "rope_type": "yarn",
+      "rope_theta": 10000000,
+      "partial_rotary_factor": 0.25,
+      "factor": 6.0,
+      "original_max_position_embeddings": 262144
+    }
+  }
+}

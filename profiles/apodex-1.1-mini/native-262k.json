@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "native-262k",
+  "status": "reference",
+  "advertised_max_tokens": 262144,
+  "experimental": false,
+  "text_config": {
+    "max_position_embeddings": 262144,
+    "rope_parameters": {
+      "mrope_interleaved": true,
+      "mrope_section": [11, 11, 10],
+      "rope_type": "default",
+      "rope_theta": 10000000,
+      "partial_rotary_factor": 0.25
+    }
+  }
+}

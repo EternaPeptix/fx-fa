@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "cluster_id": "apodex-seven-node-local",
+  "model_id": "apodex/Apodex-1.1-mini",
+  "allow_experimental_profiles": false,
+  "nodes": [
+    {
+      "id": "spark-one",
+      "ssh_alias": "spark-one",
+      "management_address": "192.168.0.238",
+      "kind": "dgx_spark",
+      "island": "cuda",
+      "desired_roles": ["prefill"],
+      "rails": [
+        {"name": "roce-a", "kind": "roce", "address": "10.20.1.12"},
+        {"name": "roce-b", "kind": "roce", "address": "10.20.2.12"}
+      ],
+      "enabled_profiles": ["native-262k"],
+      "enabled_drafters": ["serial"],
+      "enabled": false
+    },
+    {
+      "id": "spark-two",
+      "ssh_alias": "spark-two",
+      "management_address": "192.168.0.244",
+      "kind": "dgx_spark",
+      "island": "cuda",
+      "desired_roles": ["prefill"],
+      "rails": [
+        {"name": "roce-a", "kind": "roce", "address": "10.20.1.13"},
+        {"name": "roce-b", "kind": "roce", "address": "10.20.2.13"}
+      ],
+      "enabled_profiles": ["native-262k"],
+      "enabled_drafters": ["serial"],
+      "enabled": false
+    },
+    {
+      "id": "spark-three",
+      "ssh_alias": "spark-three",
+      "management_address": "192.168.0.118",
+      "kind": "dgx_spark",
+      "island": "cuda",
+      "desired_roles": ["decode"],
+      "rails": [
+        {"name": "roce-a", "kind": "roce", "address": "10.20.1.14"},
+        {"name": "roce-b", "kind": "roce", "address": "10.20.2.14"}
+      ],
+      "enabled_profiles": ["native-262k"],
+      "enabled_drafters": ["serial"],
+      "enabled": false
+    },
+    {
+      "id": "spark-four",
+      "ssh_alias": "spark-four",
+      "management_address": "192.168.0.58",
+      "kind": "dgx_spark",
+      "island": "cuda",
+      "desired_roles": ["decode"],
+      "rails": [
+        {"name": "roce-a", "kind": "roce", "address": "10.20.1.15"},
+        {"name": "roce-b", "kind": "roce", "address": "10.20.2.15"}
+      ],
+      "enabled_profiles": ["native-262k"],
+      "enabled_drafters": ["serial"],
+      "enabled": false
+    },
+    {
+      "id": "spark-five",
+      "ssh_alias": "spark-five",
+      "management_address": "192.168.0.114",
+      "kind": "dgx_spark",
+      "island": "cuda",
+      "desired_roles": ["decode", "validation"],
+      "rails": [
+        {"name": "roce-a", "kind": "roce", "address": "10.20.1.16"},
+        {"name": "roce-b", "kind": "roce", "address": "10.20.2.16"}
+      ],
+      "enabled_profiles": ["native-262k"],
+      "enabled_drafters": ["serial"],
+      "enabled": false
+    },
+    {
+      "id": "512S1",
+      "ssh_alias": "512S1",
+      "management_address": "192.168.0.2",
+      "kind": "mac_studio",
+      "island": "mlx",
+      "desired_roles": ["full_session", "validation"],
+      "rails": [
+        {"name": "tb-en3", "kind": "thunderbolt", "address": "169.254.69.99", "peer_node": "512S2"},
+        {"name": "tb-en4", "kind": "thunderbolt", "address": "169.254.205.202", "peer_node": "512S2"},
+        {"name": "tb-en5", "kind": "thunderbolt", "address": "169.254.158.20", "peer_node": "512S2"}
+      ],
+      "enabled_profiles": ["native-262k"],
+      "enabled_drafters": ["serial"],
+      "enabled": false
+    },
+    {
+      "id": "512S2",
+      "ssh_alias": "512S2-via-512S1",
+      "management_address": "via:512S1",
+      "kind": "mac_studio",
+      "island": "mlx",
+      "desired_roles": ["full_session", "validation"],
+      "rails": [
+        {"name": "tb-en3", "kind": "thunderbolt", "address": "169.254.38.194", "peer_node": "512S1"},
+        {"name": "tb-en4", "kind": "thunderbolt", "address": "169.254.27.119", "peer_node": "512S1"},
+        {"name": "tb-en5", "kind": "thunderbolt", "address": "169.254.25.34", "peer_node": "512S1"}
+      ],
+      "enabled_profiles": ["native-262k"],
+      "enabled_drafters": ["serial"],
+      "enabled": false
+    }
+  ],
+  "deployment_gates": [
+    {
+      "id": "spark-package-parity",
+      "reason": "Spark 5 still has the reviewed kernel, NCCL, container-toolkit, and fleet package update pending; do not serve until it reaches package parity."
+    },
+    {
+      "id": "spark-post-update-reboots",
+      "reason": "Sparks 1-4 have NVIDIA 580.173.02 userspace installed but are booted on the previous kernel and currently fail NVML with a driver/library mismatch; reboot and verify one node at a time."
+    },
+    {
+      "id": "reference-endpoints",
+      "reason": "No Apodex Spark or MLX reference endpoint has completed startup, warmup, local generation, and LAN generation gates."
+    },
+    {
+      "id": "model-digests",
+      "reason": "The immutable BF16 checkpoint, tokenizer, chat template, and backend image digests have not yet been captured on shared storage."
+    }
+  ]
+}

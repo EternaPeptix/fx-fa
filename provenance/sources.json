@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "name": "fx",
+      "url": "https://github.com/vercel-labs/fx",
+      "revision": "cca8be575bf1f860ed138cfabbd85f5363b24d42",
+      "license": "Apache-2.0",
+      "relationship": "fork-base",
+      "copied_files": []
+    },
+    {
+      "name": "FrontierAgent",
+      "url": "https://github.com/ApodexAI/FrontierAgent",
+      "revision": "aaebe3ee7892088bdc31847b1f5cd1c12f96cd03",
+      "license": "Apache-2.0",
+      "relationship": "design-reference",
+      "copied_files": []
+    },
+    {
+      "name": "spec-ptc",
+      "url": "https://github.com/alexzhang13/spec-ptc",
+      "revision": "9b78b7d6ceeaf8afd1557c4e3a999ce653fc0e17",
+      "license": "MIT",
+      "relationship": "design-reference",
+      "copied_files": []
+    },
+    {
+      "name": "qwen-3.8-mtp-challenge",
+      "url": "https://github.com/Layr-Labs/qwen-3.8-mtp-challenge",
+      "revision": "0863b06ac16e26e48fc06e97444095b00feb66d4",
+      "license": "review-before-copy",
+      "relationship": "benchmark-reference",
+      "copied_files": []
+    },
+    {
+      "name": "Apodex-1.1-mini",
+      "url": "https://huggingface.co/apodex/Apodex-1.1-mini",
+      "revision": "62583b464707ad58848bc2ab066747d8d5b02533",
+      "license": "review-model-card-before-deployment",
+      "relationship": "model-reference",
+      "copied_files": []
+    }
+  ]
+}
