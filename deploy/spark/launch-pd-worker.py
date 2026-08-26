@@ -54,6 +54,8 @@ def main() -> None:
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment["PYTHONPATH"] = str(site_packages)
     environment["LD_LIBRARY_PATH"] = str(library_dir)
+    ninja_path = pathlib.Path(pd_contract["build_tools"]["ninja"]["path"])
+    environment["PATH"] = f"{ninja_path.parent}:{environment.get('PATH', '')}"
     environment["SGLANG_HOST_IP"] = worker["transfer_address"]
     environment["MOONCAKE_PROTOCOL"] = "rdma"
     environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"

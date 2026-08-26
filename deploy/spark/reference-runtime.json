@@ -29,6 +29,13 @@
     "safetensors": "0.8.0",
     "cuda": "13.0"
   },
+  "build_tools": {
+    "ninja": {
+      "path": "/home/jeweled/.local/bin/ninja",
+      "version_output": "1.13.0.git.kitware.jobserver-pipe-1",
+      "sha256": "abf714870db6db3de512100023d26db0b2750d6afffe96cdde5513564e3d910b"
+    }
+  },
   "sglang_source_sha256": {
     "srt/models/qwen3_5.py": "48a8e32043f1bcf711243152e53db5a1bdec0372913a28acd6fd59bc0feedf6b",
     "srt/models/qwen3_5_mtp.py": "65d7569ec2a96a31fcaec5559644212f7b41ab0394dbfb74f0dba8a0b75bb84c",

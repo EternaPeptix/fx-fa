@@ -44,6 +44,23 @@ if [[ ! -d "${source_site}" ]]; then
   printf 'replicate-reference-runtime: missing source site-packages: %s\n' "${source_site}" >&2
   exit 1
 fi
+source_ninja="$(
+  /usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_tools"]["ninja"]["path"])' "${contract}"
+)"
+ninja_digest="$(
+  /usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_tools"]["ninja"]["sha256"])' "${contract}"
+)"
+ninja_version="$(
+  /usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["build_tools"]["ninja"]["version_output"])' "${contract}"
+)"
+if [[ ! -x "${source_ninja}" ]] || [[ "$(sha256sum -- "${source_ninja}" | awk '{ print $1 }')" != "${ninja_digest}" ]]; then
+  printf 'replicate-reference-runtime: source Ninja identity mismatch\n' >&2
+  exit 1
+fi
+if [[ "$("${source_ninja}" --version)" != "${ninja_version}" ]]; then
+  printf 'replicate-reference-runtime: source Ninja version mismatch\n' >&2
+  exit 1
+fi
 
 ssh_options=(
   -o BatchMode=yes
@@ -115,6 +132,18 @@ if [[ "${observed_archive_digest}" != "${archive_digest}" ]]; then
   printf 'replicate-reference-runtime: cached archive digest mismatch\n' >&2
   exit 1
 fi
+ninja_archive_name="ninja-${ninja_digest}"
+ninja_archive_path="${archive_dir}/${ninja_archive_name}"
+if [[ ! -f "${ninja_archive_path}" ]]; then
+  ninja_temporary="$(mktemp "${ninja_archive_path}.incomplete.XXXXXX")"
+  cp -- "${source_ninja}" "${ninja_temporary}"
+  chmod 755 "${ninja_temporary}"
+  mv -- "${ninja_temporary}" "${ninja_archive_path}"
+fi
+if [[ "$(sha256sum -- "${ninja_archive_path}" | awk '{ print $1 }')" != "${ninja_digest}" ]]; then
+  printf 'replicate-reference-runtime: cached Ninja digest mismatch\n' >&2
+  exit 1
+fi
 
 server_log="${archive_dir}/http-${source_port}.log"
 PYTHONDONTWRITEBYTECODE=1 /usr/bin/python3 -m http.server \
@@ -137,7 +166,43 @@ if ! kill -0 "${server_pid}" 2>/dev/null; then
 fi
 
 archive_url="http://${source_address}:${source_port}/${archive_name}"
+ninja_url="http://${source_address}:${source_port}/${ninja_archive_name}"
 curl --fail --silent --show-error --head "${archive_url}" >/dev/null
+curl --fail --silent --show-error --head "${ninja_url}" >/dev/null
+target_ninja="${source_ninja}"
+target_ninja_parent="$(dirname -- "${target_ninja}")"
+ssh "${ssh_options[@]}" "${remote}" mkdir -p -- "${target_ninja_parent}"
+if ssh "${ssh_options[@]}" "${remote}" test -e "${target_ninja}"; then
+  target_ninja_digest="$(
+    ssh "${ssh_options[@]}" "${remote}" sha256sum -- "${target_ninja}" \
+      | awk '{ print $1 }'
+  )"
+  if [[ "${target_ninja_digest}" != "${ninja_digest}" ]]; then
+    printf 'replicate-reference-runtime: target Ninja identity mismatch\n' >&2
+    exit 1
+  fi
+else
+  ssh "${ssh_options[@]}" "${remote}" \
+    curl \
+      --fail \
+      --location \
+      --retry 5 \
+      --retry-all-errors \
+      --silent \
+      --show-error \
+      --output "${target_ninja}.incomplete" \
+      "${ninja_url}"
+  target_ninja_digest="$(
+    ssh "${ssh_options[@]}" "${remote}" sha256sum -- "${target_ninja}.incomplete" \
+      | awk '{ print $1 }'
+  )"
+  if [[ "${target_ninja_digest}" != "${ninja_digest}" ]]; then
+    printf 'replicate-reference-runtime: transferred Ninja digest mismatch\n' >&2
+    exit 1
+  fi
+  ssh "${ssh_options[@]}" "${remote}" chmod 775 "${target_ninja}.incomplete"
+  ssh "${ssh_options[@]}" "${remote}" mv -- "${target_ninja}.incomplete" "${target_ninja}"
+fi
 target_archive_dir="/home/jeweled/apodex-packages/reference-runtime"
 target_archive="${target_archive_dir}/${archive_name}.incomplete"
 ssh "${ssh_options[@]}" "${remote}" mkdir -p -- "${target_archive_dir}"
@@ -191,8 +256,9 @@ ssh "${ssh_options[@]}" "${remote}" \
   "${contract}"
 ssh "${ssh_options[@]}" "${remote}" rm -- "${target_archive}"
 
-printf 'replicate-reference-runtime: target=%s control=%s inventory=%s archive=%s status=INSTALLED\n' \
+printf 'replicate-reference-runtime: target=%s control=%s inventory=%s archive=%s ninja=%s status=INSTALLED\n' \
   "${target}" \
   "${target_control}" \
   "${inventory_digest}" \
-  "${archive_digest}"
+  "${archive_digest}" \
+  "${ninja_digest}"

@@ -23,6 +23,13 @@
     "msgpack",
     "sglang-router"
   ],
+  "build_tools": {
+    "ninja": {
+      "path": "/home/jeweled/.local/bin/ninja",
+      "version_output": "1.13.0.git.kitware.jobserver-pipe-1",
+      "sha256": "abf714870db6db3de512100023d26db0b2750d6afffe96cdde5513564e3d910b"
+    }
+  },
   "system_packages": {
     "libcurl4t64:arm64": "8.5.0-2ubuntu10.13",
     "libibverbs1:arm64": "50.0-2ubuntu0.2",

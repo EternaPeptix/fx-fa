@@ -131,6 +131,21 @@ def main() -> None:
         except ValueError:
             fail(f"overlay distribution escaped pinned site-packages: {distribution}")
 
+    for name, tool in contract["build_tools"].items():
+        path = pathlib.Path(tool["path"])
+        if not path.is_file() or not os.access(path, os.X_OK):
+            fail(f"missing executable build tool: {name}")
+        if digest(path) != tool["sha256"]:
+            fail(f"build tool digest mismatch: {name}")
+        version = subprocess.run(
+            [str(path), "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if version != tool["version_output"]:
+            fail(f"build tool {name} expected {tool['version_output']}, observed {version}")
+
     for package, expected in contract["system_packages"].items():
         observed = system_package_version(package)
         if observed != expected:

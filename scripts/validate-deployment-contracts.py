@@ -179,6 +179,8 @@ require_text(
         "python3 -m http.server",
         "sha256sum",
         "transferred archive digest mismatch",
+        "transferred Ninja digest mismatch",
+        "ninja_archive_name",
         "RekeyLimit=16G",
     ],
 )
@@ -189,6 +191,7 @@ require_text(
         'environment["MOONCAKE_PROTOCOL"] = "rdma"',
         'environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"',
         'environment["LD_LIBRARY_PATH"] = str(library_dir)',
+        'environment["PATH"] = f"{ninja_path.parent}:{environment.get(\'PATH\', \'\')}"',
         'environment.pop("MC_FORCE_TCP", None)',
         '"--disaggregation-mode"',
         '"--disaggregation-transfer-backend"',
@@ -274,6 +277,8 @@ require(pd_runtime["status"] == "reference_candidate", "P/D runtime must remain 
 require(pd_runtime["packages"]["sglang"] == spark["packages"]["sglang"], "P/D SGLang version drift")
 require(pd_runtime["packages"]["mooncake-transfer-engine-cuda13"] == "0.3.12.post1", "Mooncake version drift")
 require(pd_runtime["packages"]["sglang-router"] == "0.3.2", "SGLang router version drift")
+require(pd_runtime["build_tools"] == spark["build_tools"], "P/D build-tool contract drift")
+require(pd_runtime["build_tools"]["ninja"]["sha256"] == "abf714870db6db3de512100023d26db0b2750d6afffe96cdde5513564e3d910b", "Ninja digest drift")
 require(pd_runtime["vendored_debs"]["liburing2"]["version"] == "2.5-1build1", "liburing2 version drift")
 require(pd_runtime["vendored_debs"]["liburing2"]["sha256"] == "eb386221b1c7a1480c0abdbc8ddb989297a362e3768e4fb541df06757b37929d", "liburing2 digest drift")
 require(pd_runtime["transport"]["backend"] == "mooncake", "P/D backend drift")

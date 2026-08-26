@@ -2,8 +2,10 @@
 import hashlib
 import importlib.metadata
 import json
+import os
 import pathlib
 import platform
+import subprocess
 import sys
 
 
@@ -36,6 +38,21 @@ if pathlib.Path(sys.executable).resolve() != pathlib.Path(contract["python"]["ex
     fail(f"wrong Python executable: {sys.executable}")
 if not platform.python_version().startswith(contract["python"]["version_prefix"]):
     fail(f"wrong Python version: {platform.python_version()}")
+
+for name, tool in contract["build_tools"].items():
+    path = pathlib.Path(tool["path"])
+    if not path.is_file() or not os.access(path, os.X_OK):
+        fail(f"missing executable build tool: {name}")
+    if digest(path) != tool["sha256"]:
+        fail(f"build tool digest mismatch: {name}")
+    version = subprocess.run(
+        [str(path), "--version"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    if version != tool["version_output"]:
+        fail(f"build tool {name} expected {tool['version_output']}, observed {version}")
 
 import flashinfer
 import sglang
