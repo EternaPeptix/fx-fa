@@ -242,6 +242,12 @@ require(len(prompts) == 8, "decode suite must contain exactly eight prompts")
 require(len({prompt_id for prompt_id, _ in prompts}) == 8, "decode prompt ids must be unique")
 require(all(prompt.strip() for _, prompt in prompts), "decode prompts cannot be empty")
 
+pd_preflight = runpy.run_path(str(ROOT / "deploy/spark/pd-runtime-preflight.py"))
+normalize_rdma = pd_preflight["normalized_rdma_state"]
+require(normalize_rdma("4: ACTIVE") == "active", "RDMA active-state normalization drift")
+require(normalize_rdma("5: LinkUp") == "linkup", "RDMA LinkUp normalization drift")
+require(normalize_rdma("5: LINK_UP") == "linkup", "RDMA LINK_UP normalization drift")
+
 profiles = sorted((ROOT / "profiles/apodex-1.1-mini").glob("*.json"))
 require(len(profiles) == 5, "expected one native and four YaRN profiles")
 for profile_path in profiles:

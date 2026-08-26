@@ -48,6 +48,10 @@ def system_package_version(package: str) -> str:
     return result.stdout.strip()
 
 
+def normalized_rdma_state(value: str) -> str:
+    return value.split(":", 1)[-1].strip().replace("_", "").lower()
+
+
 def validate_network(topology_path: pathlib.Path, node_id: str) -> dict:
     topology = json.loads(topology_path.read_text(encoding="utf-8"))
     workers = [worker for worker in topology["workers"] if worker["node_id"] == node_id]
@@ -79,9 +83,9 @@ def validate_network(topology_path: pathlib.Path, node_id: str) -> dict:
             fail(f"missing RDMA device: {device}")
         state = (port / "state").read_text(encoding="utf-8").strip()
         physical = (port / "phys_state").read_text(encoding="utf-8").strip()
-        if not state.endswith("ACTIVE"):
+        if normalized_rdma_state(state) != "active":
             fail(f"RDMA device {device} is not ACTIVE: {state}")
-        if not physical.endswith("LINK_UP"):
+        if normalized_rdma_state(physical) != "linkup":
             fail(f"RDMA device {device} is not LINK_UP: {physical}")
     return worker
 
