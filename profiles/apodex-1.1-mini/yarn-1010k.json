@@ -4,8 +4,9 @@
   "status": "candidate",
   "advertised_max_tokens": 1010000,
   "experimental": false,
+  "materialization_version": 3,
   "text_config": {
-    "max_position_embeddings": 1010000,
+    "max_position_embeddings": 1048576,
     "rope_parameters": {
       "mrope_interleaved": true,
       "mrope_section": [11, 11, 10],

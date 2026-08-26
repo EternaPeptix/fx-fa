@@ -99,9 +99,10 @@ def validate_profile(profile_path: pathlib.Path, profile: dict) -> None:
         fail("profile status and experimental flag disagree")
     advertised = profile.get("advertised_max_tokens")
     overlay = profile.get("text_config", {})
+    runtime_max = overlay.get("max_position_embeddings")
     rope = overlay.get("rope_parameters", {})
-    if advertised != overlay.get("max_position_embeddings") or not isinstance(advertised, int):
-        fail("profile context fields disagree")
+    if not isinstance(advertised, int) or not isinstance(runtime_max, int):
+        fail("profile context fields must be integers")
     if advertised <= NATIVE_CONTEXT:
         fail("YaRN profile must exceed native context")
     if rope.get("rope_type") != "yarn":
@@ -111,8 +112,14 @@ def validate_profile(profile_path: pathlib.Path, profile: dict) -> None:
     factor = rope.get("factor")
     if not isinstance(factor, (int, float)) or factor <= 1:
         fail("profile has an invalid YaRN factor")
-    if advertised > NATIVE_CONTEXT * factor:
+    scaled_max = NATIVE_CONTEXT * factor
+    if not float(scaled_max).is_integer() or runtime_max != int(scaled_max):
+        fail("profile model context must equal the exact YaRN scale")
+    if advertised > runtime_max:
         fail("profile advertises beyond its YaRN scale")
+    materialization_version = profile.get("materialization_version", 2)
+    if materialization_version not in (2, 3):
+        fail("profile has an unsupported materialization version")
     if rope.get("mrope_section") != [11, 11, 10] or rope.get("mrope_interleaved") is not True:
         fail("profile changes the checkpoint mRoPE topology")
 

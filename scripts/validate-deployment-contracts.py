@@ -124,7 +124,7 @@ require_text(
     [
         "APODEX_PROFILE_JSON",
         "APODEX_ALLOW_EXPERIMENTAL_PROFILE",
-        'f"{profile_id}-v2"',
+        'f"{profile_id}-v{materialization_version}"',
         'resolved_tokenizer.get("model_max_length")',
         "--context-length",
         "--max-total-tokens",
@@ -137,7 +137,7 @@ require_text(
     [
         "APODEX_PROFILE_JSON",
         "APODEX_ALLOW_EXPERIMENTAL_PROFILE",
-        'f"{profile_id}-v2"',
+        'f"{profile_id}-v{materialization_version}"',
         "profile-runtime-preflight.py",
         "--prompt-cache-size",
         "mlx_lm.server",
@@ -278,17 +278,20 @@ require(len(profiles) == 5, "expected one native and four YaRN profiles")
 for profile_path in profiles:
     profile = json.loads(profile_path.read_text(encoding="utf-8"))
     require(profile_path.stem == profile["id"], f"profile filename/id mismatch: {profile_path.name}")
-    require(profile["advertised_max_tokens"] == profile["text_config"]["max_position_embeddings"], f"profile advertised/config mismatch: {profile['id']}")
+    runtime_max = profile["text_config"]["max_position_embeddings"]
     rope = profile["text_config"]["rope_parameters"]
     require(rope["mrope_section"] == [11, 11, 10], f"mRoPE section drift: {profile['id']}")
     require(rope["mrope_interleaved"] is True, f"mRoPE interleaving drift: {profile['id']}")
     if profile["id"] == "native-262k":
         require(rope["rope_type"] == "default", "native profile must use default RoPE")
         require(profile["advertised_max_tokens"] == NATIVE_CONTEXT, "native profile length drift")
+        require(runtime_max == NATIVE_CONTEXT, "native runtime context drift")
     else:
         require(rope["rope_type"] == "yarn", f"YaRN profile type drift: {profile['id']}")
         require(rope["original_max_position_embeddings"] == NATIVE_CONTEXT, f"YaRN original context drift: {profile['id']}")
-        require(profile["advertised_max_tokens"] <= NATIVE_CONTEXT * rope["factor"], f"YaRN profile exceeds scaled context: {profile['id']}")
+        require(runtime_max == int(NATIVE_CONTEXT * rope["factor"]), f"YaRN runtime scale drift: {profile['id']}")
+        require(profile["advertised_max_tokens"] <= runtime_max, f"YaRN profile exceeds scaled context: {profile['id']}")
+        require(profile.get("materialization_version", 2) in (2, 3), f"YaRN materialization version drift: {profile['id']}")
 
 sources = {entry["name"]: entry for entry in load_json("provenance/sources.json")["sources"]}
 require(sources["Apodex-1.1-mini"]["revision"] == REVISION, "model provenance revision drift")
@@ -413,7 +416,27 @@ with tempfile.TemporaryDirectory(prefix="apodex-profile-test-") as temporary_val
     require(overlay_receipt["schema_version"] == 2, "YaRN overlay receipt schema drift")
     require(os.path.samefile(destination / "tokenizer.json", source / "tokenizer.json"), "YaRN overlay did not link checkpoint files")
 
+    guarded_profile_path = ROOT / "profiles/apodex-1.1-mini/yarn-1010k.json"
+    guarded_destination = temporary / "overlay" / "yarn-1010k-v3"
+    guarded_command = materialize_command.copy()
+    guarded_command[guarded_command.index(str(profile_path))] = str(guarded_profile_path)
+    guarded_command[guarded_command.index(str(destination))] = str(guarded_destination)
+    subprocess.run(guarded_command, check=True, capture_output=True, text=True)
+    guarded_config = json.loads((guarded_destination / "config.json").read_text(encoding="utf-8"))
+    guarded_tokenizer = json.loads(
+        (guarded_destination / "tokenizer_config.json").read_text(encoding="utf-8")
+    )
+    require(
+        guarded_config["text_config"]["max_position_embeddings"] == 1048576,
+        "guarded YaRN runtime context mismatch",
+    )
+    require(
+        guarded_tokenizer["model_max_length"] == 1010000,
+        "guarded YaRN advertised context mismatch",
+    )
+
 executables = [
+    "deploy/mac/detached_process.py",
     "deploy/mac/checkpoint-preflight.sh",
     "deploy/mac/launch-reference.sh",
     "deploy/mac/launch-yarn.py",

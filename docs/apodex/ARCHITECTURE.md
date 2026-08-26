@@ -177,22 +177,27 @@ first requires the native revision directory and all 28 manifest paths. It
 then creates a new, receipt-bound directory containing resolved `config.json`
 and `tokenizer_config.json` files and relative links to the other immutable
 checkpoint files. The v2 receipt binds both native and resolved metadata
-hashes, so the tokenizer advertises the same context ceiling as the model.
+hashes. For guarded profiles, the resolved model config carries the exact
+integer YaRN span (native context multiplied by the factor), while the
+tokenizer and router advertise the lower qualified ceiling. This keeps RoPE
+factor math exact without exposing unqualified headroom.
 Existing overlays are reused only when every receipt field and linked file
 still matches; a mismatch fails without rewriting either tree.
 
 `deploy/spark/launch-yarn.py` requires an explicit `APODEX_PROFILE_JSON`. It
 runs the complete checkpoint and runtime preflights before materialization and
 serves the resolved overlay with a context/KV ceiling equal to the profile's
-advertised limit. Experimental 1.5M and 2M profiles additionally require
+advertised limit even when the model config retains a larger exact scaled span.
+Experimental 1.5M and 2M profiles additionally require
 `APODEX_ALLOW_EXPERIMENTAL_PROFILE=1`. All YaRN launches remain serial, local,
 single-request candidates with radix caching and overlap disabled.
 
 `deploy/mac/launch-yarn.sh` applies the same immutable overlay and opt-in rule
 to the pinned MLX runtime. Before allocating target weights it resolves the
 overlay through the Qwen3.5 MoE class, constructs MLX's `YarnRoPE`, rechecks the
-factor/original-context/mRoPE fields, requires the tokenizer's matching context
-limit, and revalidates structured tool parsing. It remains a target-only,
+factor/original-context/mRoPE fields, requires the tokenizer's advertised
+context limit to fit inside the exact model span, and revalidates structured
+tool parsing. It remains a target-only,
 cache-free serial endpoint.
 
 `deploy/mac/probe-context.py` constructs a non-secret synthetic chat prompt and

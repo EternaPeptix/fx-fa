@@ -4,8 +4,9 @@
   "status": "experimental",
   "advertised_max_tokens": 1500000,
   "experimental": true,
+  "materialization_version": 3,
   "text_config": {
-    "max_position_embeddings": 1500000,
+    "max_position_embeddings": 1572864,
     "rope_parameters": {
       "mrope_interleaved": true,
       "mrope_section": [11, 11, 10],

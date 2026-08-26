@@ -31,8 +31,16 @@ if profile.get("status") not in ("candidate", "experimental"):
 context_length = profile.get("advertised_max_tokens")
 if not isinstance(context_length, int):
     fail("profile has no integer advertised context")
+runtime_context = profile.get("text_config", {}).get("max_position_embeddings")
+if not isinstance(runtime_context, int) or runtime_context < context_length:
+    fail("profile model context is smaller than its advertised context")
 
-overlay_default = model_dir.parent / "profiles" / model_dir.name / f"{profile_id}-v2"
+materialization_version = profile.get("materialization_version", 2)
+if materialization_version not in (2, 3):
+    fail("profile has an unsupported materialization version")
+overlay_default = (
+    model_dir.parent / "profiles" / model_dir.name / f"{profile_id}-v{materialization_version}"
+)
 overlay_dir = pathlib.Path(os.environ.get("APODEX_PROFILE_DIR", str(overlay_default))).resolve()
 manifest_path = repo_root / "provenance/apodex-1.1-mini-62583b.sha256"
 runtime_contract = pathlib.Path(
@@ -65,7 +73,7 @@ subprocess.run(
 )
 resolved_config = json.loads((overlay_dir / "config.json").read_text(encoding="utf-8"))
 resolved_tokenizer = json.loads((overlay_dir / "tokenizer_config.json").read_text(encoding="utf-8"))
-if resolved_config.get("text_config", {}).get("max_position_embeddings") != context_length:
+if resolved_config.get("text_config", {}).get("max_position_embeddings") != runtime_context:
     fail("resolved model context differs from the selected profile")
 if resolved_tokenizer.get("model_max_length") != context_length:
     fail("resolved tokenizer context differs from the selected profile")

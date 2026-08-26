@@ -26,8 +26,12 @@ if model_class.__module__ != "mlx_lm.models.qwen3_5_moe":
     fail(f"wrong model class: {model_class.__module__}.{model_class.__name__}")
 outer_args = model_args_class.from_dict(config)
 text_args = TextModelArgs.from_dict(outer_args.text_config)
-if text_args.max_position_embeddings != profile.get("advertised_max_tokens"):
-    fail("resolved context differs from profile")
+advertised_context = profile.get("advertised_max_tokens")
+runtime_context = profile.get("text_config", {}).get("max_position_embeddings")
+if text_args.max_position_embeddings != runtime_context:
+    fail("resolved model context differs from profile")
+if not isinstance(advertised_context, int) or advertised_context > runtime_context:
+    fail("advertised context exceeds the resolved model context")
 rope = text_args.rope_scaling or {}
 if rope.get("type") != "yarn":
     fail(f"resolved RoPE is not YaRN: {rope.get('type')!r}")
@@ -48,7 +52,7 @@ if type(rotary).__name__ != "YarnRoPE":
     fail(f"MLX did not construct YarnRoPE: {type(rotary).__name__}")
 
 tokenizer = load_tokenizer(model_dir)
-if tokenizer.model_max_length != profile.get("advertised_max_tokens"):
+if tokenizer.model_max_length != advertised_context:
     fail(f"overlay tokenizer context differs: {tokenizer.model_max_length}")
 if not tokenizer.has_tool_calling or tokenizer.tool_parser is None:
     fail("overlay tokenizer lost structured tool parsing")
@@ -57,7 +61,8 @@ if tokenizer.tool_parser.__module__ != "mlx_lm.tool_parsers.qwen3_coder":
 
 print(
     "profile-runtime-preflight: "
-    f"profile={profile['id']} context={text_args.max_position_embeddings} "
+    f"profile={profile['id']} runtime_context={text_args.max_position_embeddings} "
+    f"advertised_context={advertised_context} "
     f"factor={rope['factor']} rope={type(rotary).__name__} "
     f"tokenizer_context={tokenizer.model_max_length} "
     f"tool_parser={tokenizer.tool_parser.__module__} status=OK"
