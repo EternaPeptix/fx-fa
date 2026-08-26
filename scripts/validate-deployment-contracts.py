@@ -259,6 +259,16 @@ require_text(
         'usage.get("prompt_tokens")',
     ],
 )
+require_text(
+    "deploy/mac/probe-long-context.py",
+    [
+        "target_prompt_tokens",
+        "report_ledger",
+        '"tool_choice": "required"',
+        'usage.get("prompt_tokens")',
+        "needle_offsets",
+    ],
+)
 
 benchmark = runpy.run_path(str(ROOT / "deploy/spark/bench-decode.py"))
 prompts = benchmark["PROMPTS"]
@@ -442,6 +452,7 @@ executables = [
     "deploy/mac/launch-yarn.py",
     "deploy/mac/launch-yarn.sh",
     "deploy/mac/probe-context.py",
+    "deploy/mac/probe-long-context.py",
     "deploy/mac/profile-runtime-preflight.py",
     "deploy/mac/probe-reference.py",
     "deploy/mac/runtime-preflight.py",

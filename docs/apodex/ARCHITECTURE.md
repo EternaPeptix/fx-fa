@@ -207,6 +207,12 @@ only if endpoint usage reports the exact precomputed prompt length. Its receipt
 stores counts, timing, usage, and hashes, never the repeated prompt or model
 response text.
 
+`deploy/mac/probe-long-context.py` is the separate retrieval-quality gate. It
+places three deterministic ledger values near 10%, 50%, and 90% of an
+exact-token synthetic context, requests them through a required structured tool
+call, and accepts only the exact parsed arguments. Receipts retain token/byte
+positions and hashes rather than the generated haystack or response text.
+
 Promotion proceeds in order: 524,288; 1,010,000; then the explicitly gated
 1.5M and 2M probes. Successful config parsing or KV allocation is not a pass.
 Each profile must finish warmup, local and LAN generation, an exact near-limit
