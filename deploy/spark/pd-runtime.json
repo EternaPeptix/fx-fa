@@ -28,8 +28,16 @@
     "libibverbs1:arm64": "50.0-2ubuntu0.2",
     "librdmacm1t64:arm64": "50.0-2ubuntu0.2",
     "libnuma1:arm64": "2.0.18-1ubuntu0.24.04.1",
-    "liburing2:arm64": "2.5-1build1",
     "rdma-core": "50.0-2ubuntu0.2"
+  },
+  "vendored_debs": {
+    "liburing2": {
+      "version": "2.5-1build1",
+      "filename": "liburing2_2.5-1build1_arm64.deb",
+      "url": "http://ports.ubuntu.com/ubuntu-ports/pool/main/libu/liburing/liburing2_2.5-1build1_arm64.deb",
+      "sha256": "eb386221b1c7a1480c0abdbc8ddb989297a362e3768e4fb541df06757b37929d",
+      "library_dir": "rootfs/usr/lib/aarch64-linux-gnu"
+    }
   },
   "shared_libraries": [
     "libcurl.so.4",

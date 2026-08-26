@@ -47,10 +47,13 @@ def main() -> None:
 
     pd_contract = json.loads(pd_contract_path.read_text(encoding="utf-8"))
     site_packages = pathlib.Path(pd_contract["python"]["site_packages"]).resolve()
+    runtime_root = site_packages.parent
+    library_dir = runtime_root / pd_contract["vendored_debs"]["liburing2"]["library_dir"]
     environment = os.environ.copy()
     environment["APODEX_MODEL_DIR"] = str(model_dir)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment["PYTHONPATH"] = str(site_packages)
+    environment["LD_LIBRARY_PATH"] = str(library_dir)
     environment["SGLANG_HOST_IP"] = worker["transfer_address"]
     environment["MOONCAKE_PROTOCOL"] = "rdma"
     environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"

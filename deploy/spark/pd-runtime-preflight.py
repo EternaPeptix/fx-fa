@@ -94,8 +94,13 @@ def main() -> None:
     site_packages = pathlib.Path(sys.argv[2]).resolve()
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
     runtime_override = os.environ.get("APODEX_PD_RUNTIME_ROOT")
+    runtime_root = (
+        pathlib.Path(runtime_override).resolve()
+        if runtime_override
+        else pathlib.Path(contract["python"]["site_packages"]).resolve().parent
+    )
     expected_site = (
-        pathlib.Path(runtime_override).resolve() / "site-packages"
+        runtime_root / "site-packages"
         if runtime_override
         else pathlib.Path(contract["python"]["site_packages"]).resolve()
     )
@@ -126,6 +131,12 @@ def main() -> None:
         observed = system_package_version(package)
         if observed != expected:
             fail(f"system package {package} expected {expected}, observed {observed}")
+    liburing = contract["vendored_debs"]["liburing2"]
+    library_dir = runtime_root / liburing["library_dir"]
+    if not library_dir.is_dir():
+        fail(f"missing vendored liburing directory: {library_dir}")
+    if os.environ.get("LD_LIBRARY_PATH") != str(library_dir):
+        fail("LD_LIBRARY_PATH must contain only the pinned P/D runtime library directory")
     for library in contract["shared_libraries"]:
         try:
             ctypes.CDLL(library)
@@ -159,6 +170,7 @@ def main() -> None:
         f"python={platform.python_version()} sglang={observed_packages['sglang']} "
         f"mooncake={observed_packages['mooncake-transfer-engine-cuda13']} "
         f"router={observed_packages['sglang-router']} "
+        f"liburing={liburing['version']} "
         f"node={worker['node_id'] if worker else 'package-only'} "
         f"rails={len(worker['rdma_devices']) if worker else 0} status=OK"
     )

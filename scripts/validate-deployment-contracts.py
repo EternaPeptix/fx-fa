@@ -144,6 +144,9 @@ require_text(
         "--no-deps",
         "--no-index",
         "mktemp -d",
+        "liburing2_2.5-1build1_arm64.deb",
+        "eb386221b1c7a1480c0abdbc8ddb989297a362e3768e4fb541df06757b37929d",
+        "dpkg-deb --extract",
         "pd-runtime-preflight.py",
     ],
 )
@@ -153,6 +156,7 @@ require_text(
         'environment["SGLANG_HOST_IP"] = worker["transfer_address"]',
         'environment["MOONCAKE_PROTOCOL"] = "rdma"',
         'environment["SGLANG_DISAGG_STAGING_BUFFER"] = "0"',
+        'environment["LD_LIBRARY_PATH"] = str(library_dir)',
         'environment.pop("MC_FORCE_TCP", None)',
         '"--disaggregation-mode"',
         '"--disaggregation-transfer-backend"',
@@ -232,6 +236,8 @@ require(pd_runtime["status"] == "reference_candidate", "P/D runtime must remain 
 require(pd_runtime["packages"]["sglang"] == spark["packages"]["sglang"], "P/D SGLang version drift")
 require(pd_runtime["packages"]["mooncake-transfer-engine-cuda13"] == "0.3.12.post1", "Mooncake version drift")
 require(pd_runtime["packages"]["sglang-router"] == "0.3.2", "SGLang router version drift")
+require(pd_runtime["vendored_debs"]["liburing2"]["version"] == "2.5-1build1", "liburing2 version drift")
+require(pd_runtime["vendored_debs"]["liburing2"]["sha256"] == "eb386221b1c7a1480c0abdbc8ddb989297a362e3768e4fb541df06757b37929d", "liburing2 digest drift")
 require(pd_runtime["transport"]["backend"] == "mooncake", "P/D backend drift")
 require(pd_runtime["transport"]["protocol"] == "rdma", "P/D protocol drift")
 require(pd_runtime["transport"]["staging_buffer"] is False, "homogeneous TP1 must not stage")

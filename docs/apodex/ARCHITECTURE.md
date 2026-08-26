@@ -212,7 +212,11 @@ router 0.3.2 wheel, their system libraries, and the source hashes of every
 SGLang hybrid-state and transfer path relied on by this model. The three
 overlay wheels are independently hash-locked in `pd-requirements.lock` and are
 installed under a new user-owned directory. The installer never adds packages
-to the mutable host environment and never rewrites an existing runtime.
+to the mutable host environment and never rewrites an existing runtime. Ubuntu
+does not currently install Mooncake's `liburing2` dependency on these hosts,
+and sudo is interactive, so the installer also verifies Ubuntu's signed
+2.5-1build1 package digest and extracts that library inside the same immutable
+overlay. The launch environment exposes only that pinned library directory.
 
 `pd-topology.json` assigns Sparks one and two to prefill and Sparks three
 through five to decode. Each worker serves HTTP only on its management address,

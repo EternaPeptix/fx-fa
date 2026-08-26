@@ -21,11 +21,14 @@ def main() -> None:
     topology = json.loads(topology_path.read_text(encoding="utf-8"))
     contract = json.loads(contract_path.read_text(encoding="utf-8"))
     site_packages = pathlib.Path(contract["python"]["site_packages"]).resolve()
+    runtime_root = site_packages.parent
+    library_dir = runtime_root / contract["vendored_debs"]["liburing2"]["library_dir"]
     router = topology["router"]
 
     environment = os.environ.copy()
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment["PYTHONPATH"] = str(site_packages)
+    environment["LD_LIBRARY_PATH"] = str(library_dir)
     subprocess.run(
         [
             "/usr/bin/python3",
