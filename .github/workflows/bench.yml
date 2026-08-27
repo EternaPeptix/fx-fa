@@ -44,3 +44,9 @@ jobs:
           for run in 1 2 3; do
             zig build run-bench-ui-activity -Doptimize=ReleaseSafe
           done
+
+      - name: Run subagent team coordination benchmark
+        run: |
+          for run in 1 2 3; do
+            zig build run-bench-team-coordination -Doptimize=ReleaseSafe
+          done

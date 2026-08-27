@@ -1,8 +1,8 @@
-# Apodex Cluster Harness provenance
+# fx-fa provenance
 
-This repository is an Apache-2.0 derivative of `vercel-labs/fx`. The fork keeps
-upstream history intact and records every selectively reused implementation or
-design source below. Concepts are reimplemented unless a copied file is listed
+fx-fa is an Apache-2.0 derivative of `vercel-labs/fx`. The fork keeps upstream
+history intact and records every selectively reused implementation or design
+source below. Concepts are reimplemented unless a copied file is listed
 explicitly.
 
 | Source | License | Pinned revision | Use in this fork |

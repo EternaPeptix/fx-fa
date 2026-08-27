@@ -300,6 +300,47 @@ pub fn build(b: *std.Build) void {
     );
     run_approval_review_bench_step.dependOn(&run_approval_review_bench.step);
 
+    // --- subagent team coordination benchmark ---
+    const team_coordination_bench = b.addExecutable(.{
+        .name = "team-coordination-bench",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("benchmarks/team_coordination.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        }),
+    });
+    team_coordination_bench.root_module.addImport(
+        "benchmark_exports",
+        benchmark_exports_mod,
+    );
+    const install_team_coordination_bench = b.addInstallArtifact(
+        team_coordination_bench,
+        .{},
+    );
+    const team_coordination_bench_step = b.step(
+        "bench-team-coordination",
+        "Build the bounded-team admission and board benchmark",
+    );
+    team_coordination_bench_step.dependOn(
+        &install_team_coordination_bench.step,
+    );
+
+    const run_team_coordination_bench = b.addRunArtifact(
+        team_coordination_bench,
+    );
+    run_team_coordination_bench.step.dependOn(
+        &install_team_coordination_bench.step,
+    );
+    if (b.args) |args| run_team_coordination_bench.addArgs(args);
+    const run_team_coordination_bench_step = b.step(
+        "run-bench-team-coordination",
+        "Build and run the bounded-team admission and board benchmark",
+    );
+    run_team_coordination_bench_step.dependOn(
+        &run_team_coordination_bench.step,
+    );
+
     const approval_review_bench_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("benchmarks/approval_review.zig"),

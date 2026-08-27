@@ -24,6 +24,7 @@ pub const Admission = union(enum) {
 pub const TaskResolution = enum {
     open,
     in_progress,
+    blocked,
     resolved,
     cancelled,
     failed,
@@ -35,6 +36,7 @@ pub const EvaluationStatus = enum {
     running,
     complete,
     failed,
+    blocked,
     paused,
 };
 
@@ -43,18 +45,20 @@ pub const Counts = struct {
     active: usize = 0,
     open: usize = 0,
     in_progress: usize = 0,
+    blocked: usize = 0,
     resolved: usize = 0,
     cancelled: usize = 0,
     failed: usize = 0,
     paused: usize = 0,
 
     pub fn allResolved(self: Counts) bool {
-        return self.active > 0 and self.resolved == self.active;
+        return self.total > 0 and self.resolved == self.active;
     }
 
     pub fn status(self: Counts) EvaluationStatus {
         if (self.total == 0) return .no_tasks;
         if (self.failed > 0) return .failed;
+        if (self.blocked > 0) return .blocked;
         if (self.paused > 0) return .paused;
         if (self.open > 0 or self.in_progress > 0) return .running;
         return .complete;
@@ -69,11 +73,13 @@ pub fn checkAdmission(
     caller_id: []const u8,
     policy: domain.TeamPolicy,
 ) Admission {
+    if (snapshot.restart_required or snapshot.next_cursor != null or
+        snapshot.diagnostics.len != 0 or snapshot.diagnostics_truncated)
+    {
+        return .{ .denied = .state_unavailable };
+    }
     if (snapshot.nodes.len >= policy.max_tasks) {
         return .{ .denied = .task_limit };
-    }
-    if (snapshot.restart_required or snapshot.next_cursor != null) {
-        return .{ .denied = .state_unavailable };
     }
 
     const caller_depth: usize = if (std.mem.eql(u8, caller_id, snapshot.root_id))
@@ -92,11 +98,7 @@ pub fn checkAdmission(
 
     var parallel: usize = 0;
     for (snapshot.nodes) |node| {
-        if (std.mem.eql(u8, node.parent_id, caller_id) and
-            consumesParallelSlot(node.state))
-        {
-            parallel += 1;
-        }
+        if (consumesParallelSlot(node.state)) parallel += 1;
     }
     if (parallel >= policy.max_parallel) {
         return .{ .denied = .parallel_limit };
@@ -122,8 +124,9 @@ pub fn consumesParallelSlot(state: domain.State) bool {
 
 pub fn resolution(state: domain.State) TaskResolution {
     return switch (state) {
-        .idle, .queued, .awaiting_approval => .open,
+        .idle, .queued => .open,
         .running => .in_progress,
+        .awaiting_approval => .blocked,
         .completed => .resolved,
         .cancelled, .archived => .cancelled,
         .failed => .failed,
@@ -140,6 +143,10 @@ pub fn evaluate(nodes: []const manager_mod.TreeNode) Counts {
         },
         .in_progress => {
             counts.in_progress += 1;
+            counts.active += 1;
+        },
+        .blocked => {
+            counts.blocked += 1;
             counts.active += 1;
         },
         .resolved => {
@@ -168,7 +175,11 @@ pub fn renderBoardJson(
     const counts = evaluate(snapshot.nodes);
     const digest = boardDigest(snapshot);
     const digest_hex = std.fmt.bytesToHex(digest, .lower);
-    const complete_page = snapshot.page_cursor == null and snapshot.next_cursor == null;
+    const complete_page = snapshot.page_cursor == null and
+        snapshot.next_cursor == null and
+        !snapshot.restart_required and
+        snapshot.diagnostics.len == 0 and
+        !snapshot.diagnostics_truncated;
 
     var out: std.Io.Writer.Allocating = .init(alloc);
     errdefer out.deinit();
@@ -178,7 +189,7 @@ pub fn renderBoardJson(
     );
     try std.json.Stringify.value(snapshot.root_id, .{}, &out.writer);
     try out.writer.print(
-        ",\"revision\":{d},\"complete_page\":{},\"restart_required\":{},\"checkpoint\":{{\"revision\":{d},\"page_sha256\":\"{s}\"}},\"evaluation\":{{\"status\":\"{s}\",\"all_resolved\":{},\"total\":{d},\"active\":{d},\"open\":{d},\"in_progress\":{d},\"resolved\":{d},\"cancelled\":{d},\"failed\":{d},\"paused\":{d}}},\"tasks\":[",
+        ",\"revision\":{d},\"complete_page\":{},\"restart_required\":{},\"checkpoint\":{{\"revision\":{d},\"page_sha256\":\"{s}\"}},\"evaluation\":{{\"status\":\"{s}\",\"all_resolved\":{},\"total\":{d},\"active\":{d},\"open\":{d},\"in_progress\":{d},\"blocked\":{d},\"resolved\":{d},\"cancelled\":{d},\"failed\":{d},\"paused\":{d}}},\"tasks\":[",
         .{
             snapshot.revision,
             complete_page,
@@ -191,6 +202,7 @@ pub fn renderBoardJson(
             counts.active,
             counts.open,
             counts.in_progress,
+            counts.blocked,
             counts.resolved,
             counts.cancelled,
             counts.failed,
@@ -232,6 +244,8 @@ fn boardDigest(snapshot: manager_mod.TreeSnapshot) [32]u8 {
     hash.update("fx.subagent.team-board.v1\x00");
     hashString(&hash, snapshot.root_id);
     hashInteger(&hash, snapshot.revision);
+    hashBoolean(&hash, snapshot.page_cursor == null and snapshot.next_cursor == null);
+    hashBoolean(&hash, snapshot.restart_required);
     hashInteger(&hash, snapshot.nodes.len);
     for (snapshot.nodes) |node| {
         hashString(&hash, node.child_id);
@@ -244,6 +258,8 @@ fn boardDigest(snapshot: manager_mod.TreeSnapshot) [32]u8 {
     }
     hashOptionalString(&hash, snapshot.page_cursor);
     hashOptionalString(&hash, snapshot.next_cursor);
+    hashInteger(&hash, snapshot.diagnostics.len);
+    hashBoolean(&hash, snapshot.diagnostics_truncated);
     var digest: [32]u8 = undefined;
     hash.final(&digest);
     return digest;
@@ -268,6 +284,10 @@ fn hashInteger(hash: *std.crypto.hash.sha2.Sha256, value: anytype) void {
     var bytes: [8]u8 = undefined;
     std.mem.writeInt(u64, &bytes, @intCast(value), .little);
     hash.update(&bytes);
+}
+
+fn hashBoolean(hash: *std.crypto.hash.sha2.Sha256, value: bool) void {
+    hash.update(if (value) "1" else "0");
 }
 
 fn writeOptionalString(writer: *std.Io.Writer, value: ?[]const u8) !void {
@@ -313,7 +333,7 @@ test "team admission enforces depth parallelism and total task bounds" {
     try std.testing.expectEqual(
         Admission{ .denied = .parallel_limit },
         checkAdmission(snapshot, "root", .{
-            .max_parallel = 2,
+            .max_parallel = 3,
             .max_depth = 2,
             .max_tasks = 8,
         }),
@@ -337,7 +357,32 @@ test "team admission enforces depth parallelism and total task bounds" {
     try std.testing.expectEqual(
         Admission.allowed,
         checkAdmission(snapshot, "root", .{
-            .max_parallel = 3,
+            .max_parallel = 4,
+            .max_depth = 2,
+            .max_tasks = 8,
+        }),
+    );
+}
+
+test "team admission fails closed when the canonical tree is incomplete" {
+    const tasks = [_]manager_mod.TreeNode{
+        testNode("worker-a", "root", "A", .completed, 0),
+    };
+    const diagnostics = [_]manager_mod.TreeDiagnostic{.{
+        .session_id = @constCast("unreadable-worker"),
+        .code = .session_unavailable,
+    }};
+    const snapshot = manager_mod.TreeSnapshot{
+        .root_id = @constCast("root"),
+        .revision = 7,
+        .nodes = @constCast(&tasks),
+        .diagnostics = @constCast(&diagnostics),
+    };
+
+    try std.testing.expectEqual(
+        Admission{ .denied = .state_unavailable },
+        checkAdmission(snapshot, "root", .{
+            .max_parallel = 2,
             .max_depth = 2,
             .max_tasks = 8,
         }),
@@ -354,6 +399,32 @@ test "evaluation excludes cancelled tasks from the active denominator" {
     try std.testing.expectEqual(@as(usize, 1), counts.active);
     try std.testing.expect(counts.allResolved());
     try std.testing.expectEqual(EvaluationStatus.complete, counts.status());
+}
+
+test "evaluation treats fully retracted work as complete and approvals as blocked" {
+    const cancelled = [_]manager_mod.TreeNode{
+        testNode("cancelled-a", "root", "A", .cancelled, 0),
+        testNode("cancelled-b", "root", "B", .archived, 0),
+    };
+    const cancelled_counts = evaluate(&cancelled);
+    try std.testing.expectEqual(@as(usize, 0), cancelled_counts.active);
+    try std.testing.expect(cancelled_counts.allResolved());
+    try std.testing.expectEqual(EvaluationStatus.complete, cancelled_counts.status());
+
+    const blocked = [_]manager_mod.TreeNode{
+        testNode("approval", "root", "Approval", .awaiting_approval, 0),
+    };
+    const blocked_counts = evaluate(&blocked);
+    try std.testing.expectEqual(@as(usize, 1), blocked_counts.blocked);
+    try std.testing.expect(!blocked_counts.allResolved());
+    try std.testing.expectEqual(EvaluationStatus.blocked, blocked_counts.status());
+}
+
+fn pageDigest(encoded: []const u8) []const u8 {
+    const marker = "\"page_sha256\":\"";
+    const marker_start = std.mem.find(u8, encoded, marker).?;
+    const digest_start = marker_start + marker.len;
+    return encoded[digest_start..][0..64];
 }
 
 test "board rendering emits stable checkpoint and evaluation artifacts" {
@@ -377,4 +448,40 @@ test "board rendering emits stable checkpoint and evaluation artifacts" {
     try std.testing.expect(std.mem.find(u8, first, "\"status\":\"failed\"") != null);
     try std.testing.expect(std.mem.find(u8, first, "\"resolution\":\"in_progress\"") != null);
     try std.testing.expect(std.mem.find(u8, first, "\"page_sha256\":") != null);
+}
+
+test "board checkpoint and completeness cover degraded snapshot metadata" {
+    const tasks = [_]manager_mod.TreeNode{
+        testNode("worker-a", "root", "Compile", .completed, 0),
+    };
+    const diagnostics = [_]manager_mod.TreeDiagnostic{.{
+        .session_id = @constCast("unreadable-worker"),
+        .code = .session_unavailable,
+    }};
+    const healthy = manager_mod.TreeSnapshot{
+        .root_id = @constCast("root"),
+        .revision = 9,
+        .nodes = @constCast(&tasks),
+        .diagnostics = @constCast(&.{}),
+    };
+    const degraded = manager_mod.TreeSnapshot{
+        .root_id = @constCast("root"),
+        .revision = 9,
+        .restart_required = true,
+        .nodes = @constCast(&tasks),
+        .diagnostics = @constCast(&diagnostics),
+        .diagnostics_truncated = true,
+    };
+    const healthy_json = try renderBoardJson(std.testing.allocator, healthy);
+    defer std.testing.allocator.free(healthy_json);
+    const degraded_json = try renderBoardJson(std.testing.allocator, degraded);
+    defer std.testing.allocator.free(degraded_json);
+
+    try std.testing.expect(std.mem.find(u8, healthy_json, "\"complete_page\":true") != null);
+    try std.testing.expect(std.mem.find(u8, degraded_json, "\"complete_page\":false") != null);
+    try std.testing.expect(!std.mem.eql(
+        u8,
+        pageDigest(healthy_json),
+        pageDigest(degraded_json),
+    ));
 }

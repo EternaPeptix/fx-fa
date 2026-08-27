@@ -4496,6 +4496,11 @@ describe("gateway stream lifecycle", () => {
         name: "matrix-child",
         mode: "persistent",
         prompt: initialPrompt,
+        team: {
+          max_parallel: 1,
+          max_depth: 1,
+          max_tasks: 8,
+        },
         notifications: {
           milestones: ["checkpoint"],
           stop_conditions: ["terminal"],
@@ -4507,6 +4512,84 @@ describe("gateway stream lifecycle", () => {
     };
 
     const gateway = startDynamicFakeGateway((body) => {
+      if (hasCurrentToolResult(body, "matrix_board_1")) {
+        const outcome = subagentOutcome(body, "matrix_board_1");
+        expect(outcome).toMatchObject({
+          ok: true,
+          child_id: rootSessionId,
+          status: "board",
+          error_code: null,
+          retryable: false,
+          cursor: null,
+        });
+        expectModelOperationId(outcome);
+        const board = outcome.requested as {
+          kind: string;
+          schema_version: number;
+          root_id: string;
+          revision: number;
+          complete_page: boolean;
+          restart_required: boolean;
+          checkpoint: { revision: number; page_sha256: string };
+          evaluation: {
+            status: string;
+            all_resolved: boolean;
+            total: number;
+            active: number;
+            open: number;
+            blocked: number;
+          };
+          tasks: Array<{
+            id: string;
+            parent_id: string;
+            name: string;
+            depth: number;
+            mode: string;
+            state: string;
+            resolution: string;
+          }>;
+          next_cursor: string | null;
+        };
+        expect(board).toMatchObject({
+          kind: "team_board",
+          schema_version: 1,
+          root_id: rootSessionId,
+          complete_page: true,
+          restart_required: false,
+          evaluation: {
+            status: "running",
+            all_resolved: false,
+            total: 1,
+            active: 1,
+            open: 1,
+            blocked: 0,
+          },
+          tasks: [{
+            id: childId,
+            parent_id: rootSessionId,
+            name: "matrix-child",
+            depth: 1,
+            mode: "persistent",
+            state: "idle",
+            resolution: "open",
+          }],
+          next_cursor: null,
+        });
+        expect(board.checkpoint.revision).toBe(board.revision);
+        expect(board.checkpoint.page_sha256).toMatch(/^[0-9a-f]{64}$/);
+        return call("matrix_configure_1", {
+          configure: {
+            id: childId,
+            name: "matrix-renamed",
+            model: MODEL,
+            effort: "low",
+            notifications: {
+              milestones: ["checkpoint"],
+              stop_conditions: ["terminal"],
+            },
+          },
+        });
+      }
       if (hasCurrentToolResult(body, "matrix_reparent_1")) {
         const outcome = subagentOutcome(body, "matrix_reparent_1");
         expect(outcome).toMatchObject({
@@ -4685,17 +4768,27 @@ describe("gateway stream lifecycle", () => {
         expectModelOperationId(outcome);
         const requested = outcome.requested as { events: unknown[] };
         expect(requested.events).toHaveLength(1);
-        return call("matrix_configure_1", {
-          configure: {
-            id: childId,
-            name: "matrix-renamed",
-            model: MODEL,
-            effort: "low",
-            notifications: {
-              milestones: ["checkpoint"],
-              stop_conditions: ["terminal"],
-            },
+        return call("matrix_board_1", {
+          board: {
+            limit: 8,
+            include_terminal: true,
           },
+        });
+      }
+      if (hasCurrentToolResult(body, "matrix_create_denied_1")) {
+        const outcome = subagentOutcome(body, "matrix_create_denied_1");
+        expect(outcome).toMatchObject({
+          ok: false,
+          child_id: null,
+          status: "rejected",
+          error_code: "team_parallel_limit",
+          retryable: false,
+          requested: null,
+          cursor: null,
+        });
+        expectModelOperationId(outcome);
+        return call("matrix_resume_1", {
+          lifecycle: { id: childId, action: "resume" },
         });
       }
       if (hasCurrentToolResult(body, "matrix_inspect_page_1")) {
@@ -4789,8 +4882,16 @@ describe("gateway stream lifecycle", () => {
       }
       if (phase === "matrix" && !matrixRootStarted) {
         matrixRootStarted = true;
-        return call("matrix_resume_1", {
-          lifecycle: { id: childId, action: "resume" },
+        return call("matrix_create_denied_1", {
+          create: {
+            name: "matrix-over-limit",
+            mode: "persistent",
+            team: {
+              max_parallel: 1,
+              max_depth: 1,
+              max_tasks: 8,
+            },
+          },
         });
       }
       if (phase === "replay" && !replayRootStarted) {
