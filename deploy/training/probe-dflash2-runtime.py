@@ -25,6 +25,9 @@ from dflash2_contract import (
 from training_cluster import resolve_harness_revision
 
 
+KERNEL_SMOKE_SEED = 62583
+
+
 def fail(message: str) -> None:
     raise SystemExit(f"probe-dflash2-runtime: {message}")
 
@@ -59,6 +62,7 @@ def run_qwen35_target_kernel_smoke(torch) -> dict[str, Any]:
     from transformers.models.qwen3_5_moe.configuration_qwen3_5_moe import Qwen3_5MoeTextConfig
     from transformers.models.qwen3_5_moe.modeling_qwen3_5_moe import Qwen3_5MoeTextModel
 
+    torch.manual_seed(KERNEL_SMOKE_SEED)
     config = Qwen3_5MoeTextConfig(
         vocab_size=128,
         hidden_size=128,
@@ -111,6 +115,7 @@ def run_qwen35_automodel_target_kernel_smoke(torch) -> dict[str, Any]:
         Qwen3_5MoeForCausalLM,
     )
 
+    torch.manual_seed(KERNEL_SMOKE_SEED)
     config = Qwen3_5MoeTextConfig(
         vocab_size=128,
         hidden_size=128,
@@ -155,13 +160,15 @@ def run_qwen35_automodel_target_kernel_smoke(torch) -> dict[str, Any]:
         if parameter.requires_grad and parameter.grad is not None
     ]
     embedding_gradient = model.get_input_embeddings().weight.grad
-    if (
-        not gradients
-        or not all(bool(torch.isfinite(gradient).all()) for gradient in gradients)
-        or embedding_gradient is None
-        or float(embedding_gradient.float().norm().item()) <= 0
-    ):
-        fail("native AutoModel Qwen3.5-MoE CUDA smoke produced an invalid gradient")
+    if not gradients:
+        fail("native AutoModel Qwen3.5-MoE CUDA smoke produced no gradients")
+    if not all(bool(torch.isfinite(gradient).all()) for gradient in gradients):
+        fail("native AutoModel Qwen3.5-MoE CUDA smoke produced a non-finite gradient")
+    if embedding_gradient is None:
+        fail("native AutoModel Qwen3.5-MoE CUDA smoke omitted the embedding gradient")
+    embedding_gradient_norm = float(embedding_gradient.float().norm().item())
+    if embedding_gradient_norm <= 0:
+        fail("native AutoModel Qwen3.5-MoE CUDA smoke produced a zero embedding gradient")
     if not bool(torch.isfinite(output.logits).all()):
         fail("native AutoModel Qwen3.5-MoE CUDA smoke produced non-finite logits")
 
@@ -175,7 +182,7 @@ def run_qwen35_automodel_target_kernel_smoke(torch) -> dict[str, Any]:
         },
         "logits_shape": list(output.logits.shape),
         "gradient_tensors": len(gradients),
-        "embedding_gradient_norm": float(embedding_gradient.float().norm().item()),
+        "embedding_gradient_norm": embedding_gradient_norm,
     }
     del embedding_gradient, gradients, loss, output, input_ids, model
     torch.cuda.empty_cache()
@@ -186,6 +193,7 @@ def run_dflash2_draft_kernel_smoke(torch, draft_config, draft_cls, contract: dic
     """Exercise the exact production DFlash2 draft, FlexAttention, conv, and selector."""
     from nemo_automodel.components.attention.dflash_mask import create_dflash_block_mask
 
+    torch.manual_seed(KERNEL_SMOKE_SEED)
     config = copy.deepcopy(draft_config)
     attention_backend = contract["draft"]["attention_backend"]
     config._attn_implementation = attention_backend
@@ -373,7 +381,6 @@ def main() -> None:
 
     cuda = None
     if torch.cuda.is_available():
-        torch.manual_seed(62583)
         torch.cuda.reset_peak_memory_stats()
         index = torch.cuda.current_device()
         properties = torch.cuda.get_device_properties(index)
