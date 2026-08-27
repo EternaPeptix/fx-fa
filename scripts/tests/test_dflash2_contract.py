@@ -277,6 +277,18 @@ class DFlash2ContractTest(unittest.TestCase):
             "LOGNAME=",
         ):
             self.assertIn(fragment, runner)
+        probe = (TRAINING_DIR / "probe-dflash2-runtime.py").read_text(encoding="utf-8")
+        for fragment in (
+            "run_qwen35_automodel_target_kernel_smoke",
+            "Qwen3_5MoeForCausalLM",
+            'experts="torch_mm"',
+            'dispatcher="torch"',
+            "local_torch_dtype",
+        ):
+            self.assertIn(fragment, probe)
+        validator = (TRAINING_DIR / "dflash2_contract.py").read_text(encoding="utf-8")
+        self.assertIn('cuda.get("qwen35_automodel_target_smoke")', validator)
+        self.assertIn("native AutoModel target CUDA smoke drift", validator)
 
     def test_host_identity_is_propagated_without_container_passwd_entry(self) -> None:
         with mock.patch.object(

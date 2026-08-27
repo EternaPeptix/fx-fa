@@ -99,6 +99,89 @@ def run_qwen35_target_kernel_smoke(torch) -> dict[str, Any]:
     return result
 
 
+def run_qwen35_automodel_target_kernel_smoke(torch) -> dict[str, Any]:
+    """Exercise the native AutoModel target backend used by production training."""
+    from transformers.models.qwen3_5_moe.configuration_qwen3_5_moe import (
+        Qwen3_5MoeTextConfig,
+    )
+
+    from nemo_automodel._transformers.model_init import local_torch_dtype
+    from nemo_automodel.components.models.common.utils import BackendConfig
+    from nemo_automodel.components.models.qwen3_5_moe.model import (
+        Qwen3_5MoeForCausalLM,
+    )
+
+    config = Qwen3_5MoeTextConfig(
+        vocab_size=128,
+        hidden_size=128,
+        num_hidden_layers=1,
+        num_attention_heads=4,
+        num_key_value_heads=2,
+        head_dim=32,
+        linear_conv_kernel_dim=4,
+        linear_key_head_dim=32,
+        linear_value_head_dim=32,
+        linear_num_key_heads=4,
+        linear_num_value_heads=4,
+        moe_intermediate_size=64,
+        shared_expert_intermediate_size=64,
+        num_experts_per_tok=2,
+        num_experts=4,
+        layer_types=["linear_attention"],
+        max_position_embeddings=256,
+        use_cache=False,
+        tie_word_embeddings=False,
+        dtype=torch.bfloat16,
+    )
+    backend = BackendConfig(
+        attn="sdpa",
+        linear="torch",
+        experts="torch_mm",
+        dispatcher="torch",
+        rope_fusion=False,
+    )
+    with local_torch_dtype(torch.bfloat16, Qwen3_5MoeForCausalLM.__name__):
+        model = Qwen3_5MoeForCausalLM.from_config(config, backend=backend)
+    model = model.to(device="cuda").train()
+    input_ids = torch.randint(0, config.vocab_size, (2, 32), device="cuda")
+    output = model(input_ids=input_ids, use_cache=False)
+    loss = output.logits.float().square().mean()
+    loss.backward()
+    torch.cuda.synchronize()
+
+    gradients = [
+        parameter.grad
+        for parameter in model.parameters()
+        if parameter.requires_grad and parameter.grad is not None
+    ]
+    embedding_gradient = model.get_input_embeddings().weight.grad
+    if (
+        not gradients
+        or not all(bool(torch.isfinite(gradient).all()) for gradient in gradients)
+        or embedding_gradient is None
+        or float(embedding_gradient.float().norm().item()) <= 0
+    ):
+        fail("native AutoModel Qwen3.5-MoE CUDA smoke produced an invalid gradient")
+    if not bool(torch.isfinite(output.logits).all()):
+        fail("native AutoModel Qwen3.5-MoE CUDA smoke produced non-finite logits")
+
+    result = {
+        "status": "pass_forward_backward",
+        "model_class": type(model).__name__,
+        "backend": {
+            "attention": backend.attn,
+            "experts": backend.experts,
+            "dispatcher": backend.dispatcher,
+        },
+        "logits_shape": list(output.logits.shape),
+        "gradient_tensors": len(gradients),
+        "embedding_gradient_norm": float(embedding_gradient.float().norm().item()),
+    }
+    del embedding_gradient, gradients, loss, output, input_ids, model
+    torch.cuda.empty_cache()
+    return result
+
+
 def run_dflash2_draft_kernel_smoke(torch, draft_config, draft_cls, contract: dict[str, Any]) -> dict[str, Any]:
     """Exercise the exact production DFlash2 draft, FlexAttention, conv, and selector."""
     from nemo_automodel.components.attention.dflash_mask import create_dflash_block_mask
@@ -307,6 +390,9 @@ def main() -> None:
                 torch, draft_config, Qwen3DFlash2DraftModel, contract
             )
             cuda["qwen35_target_smoke"] = run_qwen35_target_kernel_smoke(torch)
+            cuda["qwen35_automodel_target_smoke"] = run_qwen35_automodel_target_kernel_smoke(
+                torch
+            )
             cuda["peak_memory_allocated"] = torch.cuda.max_memory_allocated(index)
 
     receipt = {

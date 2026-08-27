@@ -105,7 +105,10 @@ runtime artifact, the engine-local image ID, committed harness revision, and
 physical Spark node. It exercises
 forward/backward through the production FlexAttention draft,
 dynamic convolution, pairwise selector, and a tiny Qwen3.5 linear-attention
-target path. It records the base image ID, AutoModel revision, adapter digest,
+target path. It separately exercises the native AutoModel Qwen3.5-MoE target
+backend used by production (`torch_mm` experts and the Torch dispatcher), so an
+optional `grouped_gemm` import warning cannot mask backend drift. It records the
+base image ID, AutoModel revision, adapter digest,
 Python package inventory, GPU architecture, DFlash2 class/config schema,
 gradient norms, and peak allocation.
 

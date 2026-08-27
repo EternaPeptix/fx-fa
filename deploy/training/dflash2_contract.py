@@ -471,6 +471,7 @@ def validate_runtime_receipt(
         fail("runtime receipt GB10 CUDA drift")
     draft_smoke = cuda.get("dflash2_draft_smoke")
     target_smoke = cuda.get("qwen35_target_smoke")
+    automodel_target_smoke = cuda.get("qwen35_automodel_target_smoke")
     if (
         not isinstance(draft_smoke, dict)
         or draft_smoke.get("status") != "pass_forward_backward"
@@ -485,10 +486,22 @@ def validate_runtime_receipt(
         or target_smoke.get("output_shape") != [2, 32, 128]
     ):
         fail("runtime receipt target CUDA smoke drift")
+    if (
+        not isinstance(automodel_target_smoke, dict)
+        or automodel_target_smoke.get("status") != "pass_forward_backward"
+        or automodel_target_smoke.get("model_class") != "Qwen3_5MoeForCausalLM"
+        or automodel_target_smoke.get("backend")
+        != {"attention": "sdpa", "experts": "torch_mm", "dispatcher": "torch"}
+        or automodel_target_smoke.get("logits_shape") != [2, 32, 128]
+        or not isinstance(automodel_target_smoke.get("gradient_tensors"), int)
+        or automodel_target_smoke["gradient_tensors"] <= 0
+    ):
+        fail("runtime receipt native AutoModel target CUDA smoke drift")
     for value in (
         draft_smoke.get("conv_gradient_norm"),
         draft_smoke.get("selector_gradient_norm"),
         target_smoke.get("embedding_gradient_norm"),
+        automodel_target_smoke.get("embedding_gradient_norm"),
         cuda.get("peak_memory_allocated"),
     ):
         if (
