@@ -288,6 +288,10 @@ class DFlash2ContractTest(unittest.TestCase):
             self.assertIn(fragment, probe)
         self.assertEqual(probe.count("torch.manual_seed(KERNEL_SMOKE_SEED)"), 3)
         self.assertIn("produced a zero embedding gradient", probe)
+        self.assertLess(
+            probe.index('cuda["qwen35_automodel_target_smoke"]'),
+            probe.index('cuda["qwen35_target_smoke"]'),
+        )
         validator = (TRAINING_DIR / "dflash2_contract.py").read_text(encoding="utf-8")
         self.assertIn('cuda.get("qwen35_automodel_target_smoke")', validator)
         self.assertIn("native AutoModel target CUDA smoke drift", validator)

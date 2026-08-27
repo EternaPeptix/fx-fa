@@ -111,7 +111,8 @@ optional `grouped_gemm` import warning cannot mask backend drift. It records the
 base image ID, AutoModel revision, adapter digest,
 Python package inventory, GPU architecture, DFlash2 class/config schema,
 gradient norms, and peak allocation. Each CUDA subtest resets its deterministic
-seed so qualification cannot depend on which smoke ran before it.
+seed. The production-native backend runs first because the generic Transformers
+linear-attention compatibility path changes process-global CUDA kernel state.
 
 Package only the reviewed runtime files from a clean commit. The deterministic
 tar carries a revision file and a digest for every bundled source file; install

@@ -393,13 +393,13 @@ def main() -> None:
         if args.require_cuda and cuda["compute_capability"] not in ([12, 0], [12, 1]):
             fail(f"unexpected GB10 compute capability: {cuda['compute_capability']}")
         if args.require_cuda:
+            cuda["qwen35_automodel_target_smoke"] = run_qwen35_automodel_target_kernel_smoke(
+                torch
+            )
             cuda["dflash2_draft_smoke"] = run_dflash2_draft_kernel_smoke(
                 torch, draft_config, Qwen3DFlash2DraftModel, contract
             )
             cuda["qwen35_target_smoke"] = run_qwen35_target_kernel_smoke(torch)
-            cuda["qwen35_automodel_target_smoke"] = run_qwen35_automodel_target_kernel_smoke(
-                torch
-            )
             cuda["peak_memory_allocated"] = torch.cuda.max_memory_allocated(index)
 
     receipt = {
