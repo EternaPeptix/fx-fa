@@ -96,6 +96,7 @@ fn validationErrorCode(err: domain.ValidationError) []const u8 {
         error.MissingName => "missing_name",
         error.MissingMode => "missing_mode",
         error.MissingOneOffPrompt => "missing_one_off_prompt",
+        error.InvalidTeamPolicy => "invalid_team_policy",
         error.MissingInspectId => "missing_inspect_id",
         error.InvalidId => "invalid_id",
         error.InvalidName => "invalid_name",
@@ -121,10 +122,11 @@ fn parseRoot(arena: Allocator, value: std.json.Value) (DecodeError || Allocator.
     try rejectUnknown(root, &.{"command"});
     const command_value = root.get("command") orelse return error.MissingCommand;
     const command = try objectValue(command_value);
-    try rejectUnknown(command, &.{ "create", "inspect", "message", "relationship", "configure", "lifecycle" });
+    try rejectUnknown(command, &.{ "create", "board", "inspect", "message", "relationship", "configure", "lifecycle" });
 
     return .{
         .create = if (command.get("create")) |branch| try parseCreate(arena, branch) else null,
+        .board = if (command.get("board")) |branch| try parseBoard(branch) else null,
         .inspect = if (command.get("inspect")) |branch| try parseInspect(arena, branch) else null,
         .message = if (command.get("message")) |branch| try parseMessage(arena, branch) else null,
         .relationship = if (command.get("relationship")) |branch| try parseRelationship(branch) else null,
@@ -135,7 +137,7 @@ fn parseRoot(arena: Allocator, value: std.json.Value) (DecodeError || Allocator.
 
 fn parseCreate(arena: Allocator, value: std.json.Value) (DecodeError || Allocator.Error)!domain.CreateInput {
     const object = try objectValue(value);
-    try rejectUnknown(object, &.{ "name", "mode", "prompt", "model", "effort", "permission_mode", "notifications" });
+    try rejectUnknown(object, &.{ "name", "mode", "prompt", "model", "effort", "permission_mode", "notifications", "team" });
     return .{
         .name = try optionalString(object, "name"),
         .mode = if (try optionalString(object, "mode")) |raw| try parseMode(raw) else null,
@@ -151,6 +153,31 @@ fn parseCreate(arena: Allocator, value: std.json.Value) (DecodeError || Allocato
         else
             null,
         .notifications = if (object.get("notifications")) |raw| try parseNotifications(arena, raw) else null,
+        .team = if (object.get("team")) |raw| try parseTeamPolicy(raw) else null,
+    };
+}
+
+fn parseTeamPolicy(value: std.json.Value) DecodeError!domain.TeamPolicyInput {
+    const object = try objectValue(value);
+    try rejectUnknown(object, &.{ "max_parallel", "max_depth", "max_tasks" });
+    return .{
+        .max_parallel = if (object.get("max_parallel")) |raw| try positiveUsize(raw) else null,
+        .max_depth = if (object.get("max_depth")) |raw| try positiveUsize(raw) else null,
+        .max_tasks = if (object.get("max_tasks")) |raw| try positiveUsize(raw) else null,
+    };
+}
+
+fn parseBoard(value: std.json.Value) DecodeError!domain.BoardInput {
+    const object = try objectValue(value);
+    try rejectUnknown(object, &.{ "root_id", "cursor", "limit", "include_terminal" });
+    return .{
+        .root_id = try optionalString(object, "root_id"),
+        .cursor = try optionalString(object, "cursor"),
+        .limit = if (object.get("limit")) |raw| try positiveUsize(raw) else null,
+        .include_terminal = if (object.get("include_terminal")) |raw|
+            try boolValue(raw)
+        else
+            true,
     };
 }
 
@@ -432,7 +459,7 @@ pub fn call(
 
 pub fn readsOnly(input: tool_dispatch.ToolInput) bool {
     return switch (input.as(Input).command) {
-        .inspect => true,
+        .board, .inspect => true,
         else => false,
     };
 }
@@ -563,6 +590,7 @@ test "call reports structured host unavailability without a provider" {
 
 test "decode accepts every canonical command branch" {
     try expectCommandTag("{\"command\":{\"create\":{\"name\":\"worker\",\"mode\":\"one_off\",\"prompt\":\"do it\"}}}", .create);
+    try expectCommandTag("{\"command\":{\"board\":{\"limit\":32,\"include_terminal\":true}}}", .board);
     try expectCommandTag("{\"command\":{\"inspect\":{\"id\":\"01J00000000000000000000000\",\"sections\":[\"status\"]}}}", .inspect);
     try expectCommandTag("{\"command\":{\"inspect\":{\"id\":\"01J00000000000000000000000\",\"sections\":[\"status\",\"messages\"],\"wait\":{\"until\":\"settled\",\"after_generation\":3,\"timeout_ms\":30000}}}}", .inspect);
     try expectCommandTag("{\"command\":{\"message\":{\"send\":{\"id\":\"01J00000000000000000000000\",\"content\":\"hello\"}}}}", .message);
@@ -615,6 +643,50 @@ test "decode preserves configured child permission mode and defaults create to y
     );
 }
 
+test "decode preserves coordinated team bounds and board defaults" {
+    const alloc = std.testing.allocator;
+    const create_result = try decode(
+        .{ .allocator = alloc },
+        "{\"command\":{\"create\":{\"name\":\"worker\",\"mode\":\"one_off\",\"prompt\":\"work\",\"team\":{\"max_parallel\":2,\"max_depth\":1,\"max_tasks\":8}}}}",
+    );
+    switch (create_result) {
+        .failure => |message| {
+            defer alloc.free(message);
+            return error.TestUnexpectedResult;
+        },
+        .input => |input| {
+            defer input.deinit(alloc);
+            try std.testing.expectEqual(
+                domain.TeamPolicy{
+                    .max_parallel = 2,
+                    .max_depth = 1,
+                    .max_tasks = 8,
+                },
+                input.as(Input).command.create.team.?,
+            );
+        },
+    }
+
+    const board_result = try decode(
+        .{ .allocator = alloc },
+        "{\"command\":{\"board\":{}}}",
+    );
+    switch (board_result) {
+        .failure => |message| {
+            defer alloc.free(message);
+            return error.TestUnexpectedResult;
+        },
+        .input => |input| {
+            defer input.deinit(alloc);
+            try std.testing.expectEqual(
+                domain.default_page_limit,
+                input.as(Input).command.board.limit,
+            );
+            try std.testing.expect(input.as(Input).command.board.include_terminal);
+        },
+    }
+}
+
 test "decode rejects branch ambiguity unknown fields and missing inspect id" {
     try expectDecodeFailure("{\"command\":{}}", "invalid_branch_selection");
     try expectDecodeFailure("{\"command\":{\"inspect\":{\"id\":\"01J00000000000000000000000\",\"sections\":[\"status\"]},\"lifecycle\":{\"id\":\"01J00000000000000000000000\",\"action\":\"cancel\"}}}", "invalid_branch_selection");
@@ -628,6 +700,7 @@ test "decode rejects branch ambiguity unknown fields and missing inspect id" {
     try expectDecodeFailure("{\"command\":{\"create\":{\"mode\":\"persistent\"}}}", "missing_name");
     try expectDecodeFailure("{\"command\":{\"create\":{\"name\":\"worker\"}}}", "missing_mode");
     try expectDecodeFailure("{\"command\":{\"create\":{\"name\":\"worker\",\"mode\":\"one_off\"}}}", "missing_one_off_prompt");
+    try expectDecodeFailure("{\"command\":{\"create\":{\"name\":\"worker\",\"mode\":\"persistent\",\"team\":{\"max_parallel\":4,\"max_tasks\":3}}}}", "invalid_team_policy");
     try expectDecodeFailure("{\"command\":{\"relationship\":{\"action\":\"adopt\",\"id\":\"01J00000000000000000000000\"}}}", "invalid_enum");
     try expectDecodeFailure("{\"command\":{\"lifecycle\":{\"id\":\"01J00000000000000000000000\",\"action\":\"delete\"}}}", "invalid_enum");
 }

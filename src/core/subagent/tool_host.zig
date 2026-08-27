@@ -13,6 +13,7 @@ const domain = @import("domain.zig");
 const execution = @import("execution.zig");
 const manager_mod = @import("manager.zig");
 const tool_result = @import("tool_result.zig");
+const team_coordination = @import("team_coordination.zig");
 const debug_trace = @import("../shared/debug_trace.zig");
 const io_mod = @import("../shared/io.zig");
 const session = @import("../session/session.zig");
@@ -193,7 +194,7 @@ fn humanQueuedRootUserMessage(command: domain.Command) ?[]const u8 {
             .send => |send| send.content,
             .milestone => null,
         },
-        .inspect, .relationship, .configure, .lifecycle => null,
+        .board, .inspect, .relationship, .configure, .lifecycle => null,
     };
 }
 
@@ -380,6 +381,9 @@ pub const Runtime = struct {
         command: *domain.Command,
         options: ExecuteOptions,
     ) ![]u8 {
+        if (command.* == .board) {
+            return self.executeModelBoard(alloc, command.*, options);
+        }
         if (command.* == .inspect) {
             return self.executeModelInspection(alloc, command.*, options);
         }
@@ -460,6 +464,99 @@ pub const Runtime = struct {
                 options.max_result_bytes,
             ),
         };
+    }
+
+    fn executeModelBoard(
+        self: *Runtime,
+        alloc: Allocator,
+        command: domain.Command,
+        options: ExecuteOptions,
+    ) ![]u8 {
+        std.debug.assert(command == .board);
+        const operation_id = try tool_result.boundOperationIdAlloc(
+            alloc,
+            options.invocation_id,
+            .model,
+            0,
+        );
+        defer alloc.free(operation_id);
+        self.recoverIfNeeded(options.timestamp_ms);
+
+        const board = command.board;
+        const board_root = board.root_id orelse options.caller_id;
+        if (!std.mem.eql(u8, options.caller_id, self.root_id) and
+            !try self.isAttached(self.root_id, options.caller_id))
+        {
+            return tool_result.failureAlloc(
+                alloc,
+                operation_id,
+                null,
+                "rejected",
+                "caller_unavailable",
+                false,
+                null,
+            );
+        }
+        if (!std.mem.eql(u8, board_root, options.caller_id) and
+            !try self.isAttached(options.caller_id, board_root))
+        {
+            return tool_result.failureAlloc(
+                alloc,
+                operation_id,
+                board_root,
+                "rejected",
+                "child_unavailable",
+                false,
+                null,
+            );
+        }
+
+        var tree_result = try self.manager.snapshot(alloc, .{
+            .root_id = board_root,
+            .cursor = board.cursor,
+            .limit = board.limit,
+            .hide_terminal_one_off = !board.include_terminal,
+        });
+        defer tree_result.deinit(alloc);
+        const snapshot = switch (tree_result) {
+            .failure => |failure| return tool_result.failureAlloc(
+                alloc,
+                operation_id,
+                board_root,
+                "rejected",
+                @tagName(failure.code),
+                failure.retryable,
+                null,
+            ),
+            .snapshot => |value| value,
+        };
+        const requested_json = try team_coordination.renderBoardJson(
+            alloc,
+            snapshot,
+        );
+        defer alloc.free(requested_json);
+        var encoded = try tool_result.outcomeAlloc(alloc, .{
+            .ok = true,
+            .operation_id = operation_id,
+            .child_id = board_root,
+            .status = "board",
+            .error_code = null,
+            .retryable = false,
+            .requested_json = requested_json,
+            .cursor = snapshot.next_cursor,
+        });
+        if (encoded.len <= options.max_result_bytes) return encoded;
+        alloc.free(encoded);
+        encoded = try tool_result.failureAlloc(
+            alloc,
+            operation_id,
+            board_root,
+            "rejected",
+            "result_too_large",
+            true,
+            snapshot.next_cursor,
+        );
+        return encoded;
     }
 
     fn executeModelInspection(
@@ -733,7 +830,7 @@ pub const Runtime = struct {
             else
                 null,
             .configure => |configure| configure.permission_mode orelse return true,
-            .inspect, .message, .relationship, .lifecycle => return true,
+            .board, .inspect, .message, .relationship, .lifecycle => return true,
         };
         const parent_permission_mode = if (std.mem.eql(u8, caller_id, self.root_id))
             root_permission_mode
@@ -1525,7 +1622,7 @@ pub const Runtime = struct {
                 .close => {},
             },
             .relationship => self.requestRetirementSweep(context.timestamp_ms),
-            .inspect, .configure => {},
+            .board, .inspect, .configure => {},
         };
         return result;
     }
@@ -1613,6 +1710,15 @@ pub const Runtime = struct {
         } else if (record.classify(operation_id) == .expired) {
             return .{ .failure = .{ .code = .operation_replay_expired } };
         } else {
+            if (command.create.team) |policy| {
+                if (try self.teamAdmissionFailure(
+                    alloc,
+                    context.actor_id,
+                    policy,
+                )) |code| {
+                    return .{ .failure = .{ .code = code } };
+                }
+            }
             const reserved_id = try session_store.generateSessionId(alloc);
             defer alloc.free(reserved_id);
             try record.append(
@@ -1668,6 +1774,37 @@ pub const Runtime = struct {
         writable.log.park();
         writable.deinit(alloc);
         return result;
+    }
+
+    fn teamAdmissionFailure(
+        self: *Runtime,
+        alloc: Allocator,
+        caller_id: []const u8,
+        policy: domain.TeamPolicy,
+    ) !?manager_mod.FailureCode {
+        var result = try self.manager.snapshot(alloc, .{
+            .root_id = self.root_id,
+            .limit = domain.max_team_tasks,
+            .hide_terminal_one_off = false,
+        });
+        defer result.deinit(alloc);
+        const snapshot = switch (result) {
+            .failure => return .team_state_unavailable,
+            .snapshot => |value| value,
+        };
+        return switch (team_coordination.checkAdmission(
+            snapshot,
+            caller_id,
+            policy,
+        )) {
+            .allowed => null,
+            .denied => |denial| switch (denial) {
+                .depth_limit => .team_depth_limit,
+                .parallel_limit => .team_parallel_limit,
+                .task_limit => .team_task_limit,
+                .state_unavailable => .team_state_unavailable,
+            },
+        };
     }
 
     fn operationIdentityOutstanding(
@@ -2058,6 +2195,7 @@ test "host authority capture applies explicit mode and permission capability pol
 fn commandTarget(command: domain.Command) ?[]const u8 {
     return switch (command) {
         .create => null,
+        .board => |value| value.root_id,
         .message => |message| switch (message) {
             .send => |send| send.id,
             .milestone => null,
@@ -3079,6 +3217,98 @@ test "one off caller cannot create before identity or child allocation" {
     });
     defer nested.deinit(alloc);
     try std.testing.expectEqual(@as(usize, 0), nested.snapshot.nodes.len);
+}
+
+test "coordinated create enforces parallel bounds and board returns artifacts" {
+    const alloc = std.testing.allocator;
+    const root_id = "01J00000000000000000000000";
+    const child_ids = [_][]const u8{
+        "01J00000000000000000000001",
+        "01J00000000000000000000002",
+    };
+    var env = try TestEnvironment.init(alloc);
+    defer env.deinit(alloc);
+    try env.createSession(alloc, root_id);
+    var test_authority = TestAuthority{ .root_id = root_id };
+    const host = try Runtime.create(
+        alloc,
+        &env.store,
+        root_id,
+        test_authority.resolver(),
+        .{},
+    );
+    defer host.deinit();
+
+    for (child_ids, 0..) |child_id, index| {
+        try env.createSession(alloc, child_id);
+        var command = try domain.validateCommand(alloc, .{ .create = .{
+            .name = if (index == 0) "compile" else "test",
+            .mode = .one_off,
+            .prompt = "queued work",
+        } });
+        defer command.deinit(alloc);
+        var result = try host.manager.execute(alloc, command, .{
+            .actor_id = root_id,
+            .operation_id = if (index == 0) "seed-team-a" else "seed-team-b",
+            .created_child_id = child_id,
+            .timestamp_ms = @intCast(index + 1),
+        });
+        defer result.deinit(alloc);
+        try std.testing.expect(result == .receipt);
+    }
+    var bounded_create = try domain.validateCommand(alloc, .{ .create = .{
+        .name = "third-worker",
+        .mode = .one_off,
+        .prompt = "must wait",
+        .team = .{
+            .max_parallel = 2,
+            .max_depth = 1,
+            .max_tasks = 8,
+        },
+    } });
+    defer bounded_create.deinit(alloc);
+    const rejected = try host.execute(
+        alloc,
+        &bounded_create,
+        testOptions(root_id, "bounded-third-worker"),
+    );
+    defer alloc.free(rejected);
+    try std.testing.expect(std.mem.find(
+        u8,
+        rejected,
+        "\"error_code\":\"team_parallel_limit\"",
+    ) != null);
+
+    var board = try domain.validateCommand(alloc, .{ .board = .{
+        .limit = 8,
+    } });
+    defer board.deinit(alloc);
+    const snapshot = try host.execute(
+        alloc,
+        &board,
+        testOptions(root_id, "team-board-snapshot"),
+    );
+    defer alloc.free(snapshot);
+    try std.testing.expect(std.mem.find(
+        u8,
+        snapshot,
+        "\"kind\":\"team_board\"",
+    ) != null);
+    try std.testing.expect(std.mem.find(
+        u8,
+        snapshot,
+        "\"status\":\"paused\"",
+    ) != null);
+    try std.testing.expect(std.mem.find(
+        u8,
+        snapshot,
+        "\"page_sha256\":",
+    ) != null);
+    try std.testing.expect(std.mem.find(
+        u8,
+        snapshot,
+        "\"total\":2",
+    ) != null);
 }
 
 test "model child permissions inherit and reject elevation before persistence" {

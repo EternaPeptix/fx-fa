@@ -18,6 +18,13 @@ The first implementation boundary consists of:
   EAGLE, and n-gram proposal engines;
 - a fail-closed speculative-tool policy and claim-once result ledger.
 
+The fx runtime also carries the selected FrontierAgent coordination behaviors
+as native Zig projections over its existing durable subagent tree. Coordinated
+creates can opt into atomic depth, parallelism, and task-count limits; a
+read-only board command returns task resolutions, a checkpoint digest, and an
+evaluation summary. The exact mapping and deliberate omissions are documented
+in [FRONTIER_AGENT_PORT.md](FRONTIER_AGENT_PORT.md).
+
 The `apodex-harness` binary exposes the first control-plane surface. `inspect`
 validates a manifest and reports every disabled node and deployment gate;
 `profile` resolves the smallest admissible context profile and requires an

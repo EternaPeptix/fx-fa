@@ -3987,6 +3987,7 @@ test {
     _ = @import("core/subagent/approval_registry.zig");
     _ = @import("core/subagent/approval_persistence.zig");
     _ = @import("core/subagent/work_events.zig");
+    _ = @import("core/subagent/team_coordination.zig");
     _ = @import("core/terminal/contracts.zig");
     _ = @import("core/terminal/monitor.zig");
     _ = @import("core/terminal/operation.zig");

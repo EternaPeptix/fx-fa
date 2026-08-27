@@ -72,6 +72,10 @@ pub const FailureCode = enum {
     graph_changed,
     graph_too_deep,
     invalid_snapshot_query,
+    team_depth_limit,
+    team_parallel_limit,
+    team_task_limit,
+    team_state_unavailable,
     generation_exhausted,
     store_failure,
 };
@@ -1124,6 +1128,7 @@ pub const Manager = struct {
     ) ExecuteError!Result {
         domain.validateId(context.actor_id) catch return failure(.store_failure);
         switch (command) {
+            .board => return failure(.invalid_snapshot_query),
             .inspect => |inspect_command| return self.inspect(
                 alloc,
                 inspect_command,
@@ -3003,7 +3008,7 @@ fn reduce(
             operation_id,
             fingerprints,
         ),
-        .inspect => .{ .reject = .store_failure },
+        .board, .inspect => .{ .reject = .store_failure },
     };
 }
 
@@ -3285,7 +3290,7 @@ fn resolvedOperationFingerprints(
             .send => context.actor_id,
             .milestone => context.actor_id,
         },
-        .inspect, .relationship, .configure, .lifecycle => null,
+        .board, .inspect, .relationship, .configure, .lifecycle => null,
     };
     const effective_parent_id: ?[]const u8 = switch (command) {
         .create => context.actor_id,
@@ -3294,7 +3299,7 @@ fn resolvedOperationFingerprints(
             .detach => null,
             .reparent => relationship.parent_id.?,
         },
-        .inspect, .message, .configure, .lifecycle => null,
+        .board, .inspect, .message, .configure, .lifecycle => null,
     };
     const request = domain.OperationRequestFingerprintInput{
         .command = command,
@@ -3310,7 +3315,7 @@ fn resolvedOperationFingerprints(
                 request_fingerprint,
                 context.relationship_authorization,
             ),
-            .create, .inspect, .message, .configure, .lifecycle => request_fingerprint,
+            .create, .board, .inspect, .message, .configure, .lifecycle => request_fingerprint,
         },
         .legacy_request = domain.legacyImplicitAutoCreateRequestFingerprint(
             request,
@@ -3326,7 +3331,7 @@ fn resolvedOperationFingerprints(
                     bootstrap
                 else
                     null,
-                .create, .inspect, .message, .configure, .lifecycle => null,
+                .create, .board, .inspect, .message, .configure, .lifecycle => null,
             },
         }),
     };

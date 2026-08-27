@@ -9,6 +9,7 @@ bun.lock
 .next/
 
 # Zig build output and fetched packages
+.toolchains/
 .zig-cache/
 zig-cache/
 zig-out/

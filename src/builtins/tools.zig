@@ -382,7 +382,7 @@ const ask_user_question_question_schema = model_tool_schema.ObjectSchema{
 };
 
 const subagent_description =
-    "Create, inspect, message, relate, configure, or control ordinary fx child sessions through one asynchronous manager API. When to use: delegate independent work, inspect an explicit child, send ordinary content, emit a configured milestone, or change an authorized child. Select exactly one command branch; creation returns an admitted child handle without waiting for completion. When NOT to use: ordinary local work, implicit child discovery, multiple operations in one call, or milestone-shaped chat content. Inspect only explicit child IDs and requested bounded sections. When the current turn requires the child's settled result, use inspect.wait instead of terminal.exec, shell sleep, or repeated polling. The messages section includes queued work and recent committed child conversation; tool_activity returns recent persisted tool phases; failed status includes the latest retained failure reason. Ordinary content must use message.send.";
+    "Create, inspect, message, relate, configure, or control ordinary fx child sessions through one asynchronous manager API. When to use: delegate independent work, inspect an explicit child, read a bounded team task board, send safe-turn steering, emit a configured milestone, or change an authorized child. Select exactly one command branch; creation returns an admitted child handle without waiting for completion. For coordinated parallel work, include create.team on every assignment so depth, parallelism, and total-task limits are checked atomically. board returns task resolutions plus a deterministic checkpoint and evaluation summary. When NOT to use: ordinary local work, implicit child discovery outside board, multiple operations in one call, or milestone-shaped chat content. Inspect only explicit child IDs and requested bounded sections. When the current turn requires the child's settled result, use inspect.wait instead of terminal.exec, shell sleep, or repeated polling. Ordinary content and coordinator intervention both use message.send, which is queued at a safe turn boundary.";
 
 const subagent_terminal_schema = model_tool_schema.ObjectSchema{
     .properties = &.{
@@ -404,6 +404,15 @@ const subagent_notifications_schema = model_tool_schema.ObjectSchema{
     .additional_properties = false,
 };
 
+const subagent_team_policy_schema = model_tool_schema.ObjectSchema{
+    .properties = &.{
+        .{ .name = "max_parallel", .json_type = .integer, .bounds = &.{ .minimum = 1, .maximum = subagent_domain.max_team_parallel } },
+        .{ .name = "max_depth", .json_type = .integer, .bounds = &.{ .minimum = 1, .maximum = subagent_domain.max_team_depth } },
+        .{ .name = "max_tasks", .json_type = .integer, .bounds = &.{ .minimum = 1, .maximum = subagent_domain.max_team_tasks } },
+    },
+    .additional_properties = false,
+};
+
 const subagent_create_schema = model_tool_schema.ObjectSchema{
     .properties = &.{
         .{ .name = "name", .json_type = .string, .bounds = &.{ .min_length = 1, .max_length = subagent_domain.max_name_bytes } },
@@ -413,8 +422,19 @@ const subagent_create_schema = model_tool_schema.ObjectSchema{
         .{ .name = "effort", .json_type = .string, .bounds = &.{ .min_length = 1, .max_length = types.ReasoningEffort.max_name_bytes } },
         .{ .name = "permission_mode", .json_type = .string, .shape = &.{ .enum_values = &.{ "ask", "auto", "yolo" } }, .description = "Child permission mode. Inherits the caller when omitted and cannot exceed it." },
         .{ .name = "notifications", .json_type = .object, .shape = &.{ .object = &subagent_notifications_schema } },
+        .{ .name = "team", .json_type = .object, .shape = &.{ .object = &subagent_team_policy_schema }, .description = "Opt-in coordinated-team bounds. Defaults to max_parallel=3, max_depth=1, max_tasks=32 when present." },
     },
     .required = &.{ "name", "mode" },
+    .additional_properties = false,
+};
+
+const subagent_board_schema = model_tool_schema.ObjectSchema{
+    .properties = &.{
+        .{ .name = "root_id", .json_type = .string, .bounds = &.{ .min_length = 1 }, .description = "Optional attached coordinator/root; defaults to the caller." },
+        .{ .name = "cursor", .json_type = .string, .bounds = &.{ .min_length = 1 }, .description = "Opaque cursor returned by a prior board page." },
+        .{ .name = "limit", .json_type = .integer, .bounds = &.{ .minimum = 1, .maximum = subagent_domain.max_page_limit } },
+        .{ .name = "include_terminal", .json_type = .boolean, .description = "Include completed, failed, and cancelled one-off tasks. Defaults to true." },
+    },
     .additional_properties = false,
 };
 
@@ -500,6 +520,7 @@ const subagent_lifecycle_schema = model_tool_schema.ObjectSchema{
 const subagent_command_schema = model_tool_schema.ObjectSchema{
     .properties = &.{
         .{ .name = "create", .json_type = .object, .shape = &.{ .object = &subagent_create_schema } },
+        .{ .name = "board", .json_type = .object, .shape = &.{ .object = &subagent_board_schema } },
         .{ .name = "inspect", .json_type = .object, .shape = &.{ .object = &subagent_inspect_schema } },
         .{ .name = "message", .json_type = .object, .shape = &.{ .object = &subagent_message_schema } },
         .{ .name = "relationship", .json_type = .object, .shape = &.{ .object = &subagent_relationship_schema } },
@@ -1416,7 +1437,7 @@ test "built-in model-facing tool contract stays byte exact" {
 
     const actual_hex = std.fmt.bytesToHex(hasher.finalResult(), .lower);
     try std.testing.expectEqualStrings(
-        "e1bde312041e1b39f641b5034d59afcaee8159c93884aa2f812ada8cab334187",
+        "a25bdb6309a4410a5a1535e2696571fae5a5afd0905402408442b2de49a056e8",
         &actual_hex,
     );
 }

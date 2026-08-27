@@ -7,7 +7,7 @@ cd "$repo_root"
 
 personal_paths="$({
   git grep -n -E '/Users/[^/[:space:]]+/' -- . ':(exclude)scripts/check-public-surface.sh' || true
-} | grep -Ev '/Users/(example|tester|private|me|<you>)/' || true)"
+} | grep -Ev '/Users/(Shared|example|tester|private|me|<you>)/' || true)"
 if [[ -n "$personal_paths" ]]; then
   printf 'Tracked personal paths found:\n%s\n' "$personal_paths" >&2
   exit 1

@@ -21,6 +21,13 @@ pub const max_stop_conditions: usize = 8;
 pub const default_page_limit: usize = 50;
 pub const max_page_limit: usize = 100;
 pub const max_inspect_wait_ms: u64 = 60_000;
+pub const max_board_cursor_bytes: usize = 64 * 1024;
+pub const default_team_max_parallel: usize = 3;
+pub const default_team_max_depth: usize = 1;
+pub const default_team_max_tasks: usize = 32;
+pub const max_team_parallel: usize = 32;
+pub const max_team_depth: usize = 8;
+pub const max_team_tasks: usize = max_page_limit;
 
 pub const Mode = enum {
     one_off,
@@ -84,6 +91,20 @@ pub const NotificationPolicy = struct {
             .stop_conditions = try alloc.dupe(StopCondition, self.stop_conditions),
         };
     }
+};
+
+/// Opt-in bounds for a coordinated set of child tasks. The policy is checked
+/// under the root create lock and does not add per-session idle state.
+pub const TeamPolicyInput = struct {
+    max_parallel: ?usize = null,
+    max_depth: ?usize = null,
+    max_tasks: ?usize = null,
+};
+
+pub const TeamPolicy = struct {
+    max_parallel: usize = default_team_max_parallel,
+    max_depth: usize = default_team_max_depth,
+    max_tasks: usize = default_team_max_tasks,
 };
 
 pub const Configuration = struct {
@@ -162,6 +183,14 @@ pub const CreateInput = struct {
     effort: ?types.ReasoningEffort = null,
     permission_mode: ?types.PermissionMode = null,
     notifications: ?NotificationPolicyInput = null,
+    team: ?TeamPolicyInput = null,
+};
+
+pub const BoardInput = struct {
+    root_id: ?[]const u8 = null,
+    cursor: ?[]const u8 = null,
+    limit: ?usize = null,
+    include_terminal: bool = true,
 };
 
 pub const InspectInput = struct {
@@ -208,6 +237,7 @@ pub const LifecycleInput = struct {
 
 pub const CommandInput = struct {
     create: ?CreateInput = null,
+    board: ?BoardInput = null,
     inspect: ?InspectInput = null,
     message: ?MessageInput = null,
     relationship: ?RelationshipInput = null,
@@ -220,10 +250,24 @@ pub const CreateCommand = struct {
     mode: Mode,
     prompt: ?[]u8,
     permission_mode_explicit: bool,
+    team: ?TeamPolicy = null,
 
     fn deinit(self: *CreateCommand, alloc: Allocator) void {
         self.configuration.deinit(alloc);
         if (self.prompt) |prompt| alloc.free(prompt);
+        self.* = undefined;
+    }
+};
+
+pub const BoardCommand = struct {
+    root_id: ?[]u8,
+    cursor: ?[]u8,
+    limit: usize,
+    include_terminal: bool,
+
+    fn deinit(self: *BoardCommand, alloc: Allocator) void {
+        if (self.root_id) |root_id| alloc.free(root_id);
+        if (self.cursor) |cursor| alloc.free(cursor);
         self.* = undefined;
     }
 };
@@ -305,6 +349,7 @@ pub const LifecycleCommand = struct {
 
 pub const Command = union(enum) {
     create: CreateCommand,
+    board: BoardCommand,
     inspect: InspectCommand,
     message: MessageCommand,
     relationship: RelationshipCommand,
@@ -314,6 +359,7 @@ pub const Command = union(enum) {
     pub fn deinit(self: *Command, alloc: Allocator) void {
         switch (self.*) {
             .create => |*value| value.deinit(alloc),
+            .board => |*value| value.deinit(alloc),
             .inspect => |*value| value.deinit(alloc),
             .message => |*value| value.deinit(alloc),
             .relationship => |*value| value.deinit(alloc),
@@ -712,6 +758,7 @@ pub const ValidationError = error{
     MissingName,
     MissingMode,
     MissingOneOffPrompt,
+    InvalidTeamPolicy,
     MissingInspectId,
     InvalidId,
     InvalidName,
@@ -738,6 +785,7 @@ pub fn validateCommand(
 ) ValidationError!Command {
     var selected: usize = 0;
     if (input.create != null) selected += 1;
+    if (input.board != null) selected += 1;
     if (input.inspect != null) selected += 1;
     if (input.message != null) selected += 1;
     if (input.relationship != null) selected += 1;
@@ -746,6 +794,7 @@ pub fn validateCommand(
     if (selected != 1) return error.InvalidBranchSelection;
 
     if (input.create) |value| return .{ .create = try validateCreate(alloc, value) };
+    if (input.board) |value| return .{ .board = try validateBoard(alloc, value) };
     if (input.inspect) |value| return .{ .inspect = try validateInspect(alloc, value) };
     if (input.message) |value| return .{ .message = try validateMessage(alloc, value) };
     if (input.relationship) |value| {
@@ -772,6 +821,22 @@ fn validateCreate(alloc: Allocator, input: CreateInput) ValidationError!CreateCo
     var notifications = try validateNotificationPolicy(alloc, input.notifications orelse .{});
     errdefer notifications.deinit(alloc);
     const prompt = if (input.prompt) |value| try alloc.dupe(u8, value) else null;
+    errdefer if (prompt) |value| alloc.free(value);
+    const team = if (input.team) |requested| blk: {
+        const policy = TeamPolicy{
+            .max_parallel = requested.max_parallel orelse default_team_max_parallel,
+            .max_depth = requested.max_depth orelse default_team_max_depth,
+            .max_tasks = requested.max_tasks orelse default_team_max_tasks,
+        };
+        if (policy.max_parallel == 0 or policy.max_parallel > max_team_parallel or
+            policy.max_depth == 0 or policy.max_depth > max_team_depth or
+            policy.max_tasks == 0 or policy.max_tasks > max_team_tasks or
+            policy.max_parallel > policy.max_tasks)
+        {
+            return error.InvalidTeamPolicy;
+        }
+        break :blk policy;
+    } else null;
     return .{
         .configuration = .{
             .name = name,
@@ -783,6 +848,24 @@ fn validateCreate(alloc: Allocator, input: CreateInput) ValidationError!CreateCo
         .mode = mode,
         .prompt = prompt,
         .permission_mode_explicit = input.permission_mode != null,
+        .team = team,
+    };
+}
+
+fn validateBoard(alloc: Allocator, input: BoardInput) ValidationError!BoardCommand {
+    if (input.root_id) |root_id| try validateId(root_id);
+    if (input.cursor) |cursor| {
+        try validateBoundedText(cursor, max_board_cursor_bytes, error.InvalidCursor);
+    }
+    const limit = input.limit orelse default_page_limit;
+    if (limit == 0 or limit > max_page_limit) return error.InvalidPageLimit;
+    const root_id = if (input.root_id) |value| try alloc.dupe(u8, value) else null;
+    errdefer if (root_id) |value| alloc.free(value);
+    return .{
+        .root_id = root_id,
+        .cursor = if (input.cursor) |cursor| try alloc.dupe(u8, cursor) else null,
+        .limit = limit,
+        .include_terminal = input.include_terminal,
     };
 }
 
@@ -1179,6 +1262,19 @@ pub fn operationRequestFingerprint(input: OperationRequestFingerprintInput) [32]
             hashConfiguration(&hash, value.configuration);
             hashString(&hash, @tagName(value.mode));
             hashOptionalString(&hash, value.prompt);
+            if (value.team) |team| {
+                hash.update("team\x00");
+                hashInteger(&hash, team.max_parallel);
+                hashInteger(&hash, team.max_depth);
+                hashInteger(&hash, team.max_tasks);
+            }
+        },
+        .board => |value| {
+            hash.update("board\x00");
+            hashOptionalString(&hash, value.root_id);
+            hashOptionalString(&hash, value.cursor);
+            hashInteger(&hash, value.limit);
+            hash.update(if (value.include_terminal) "1" else "0");
         },
         .inspect => |value| {
             hash.update("inspect\x00");
@@ -1247,7 +1343,7 @@ pub fn legacyImplicitAutoCreateRequestFingerprint(
         .create => |value| value,
         else => return null,
     };
-    if (create.permission_mode_explicit) return null;
+    if (create.permission_mode_explicit or create.team != null) return null;
 
     var hash = std.crypto.hash.sha2.Sha256.init(.{});
     hash.update("fx.subagent.operation-request.v1\x00");
@@ -1432,7 +1528,7 @@ fn freeStrings(alloc: Allocator, values: [][]u8) void {
     alloc.free(values);
 }
 
-test "validation preserves six branches and nested message variants" {
+test "validation preserves seven branches and nested message variants" {
     const alloc = std.testing.allocator;
 
     try std.testing.expectError(error.InvalidBranchSelection, validateCommand(alloc, .{}));
@@ -1502,6 +1598,38 @@ test "validation preserves six branches and nested message variants" {
         types.PermissionMode.auto,
         create_auto.create.configuration.permission_mode,
     );
+    var coordinated = try validateCommand(alloc, .{ .create = .{
+        .name = "bounded-worker",
+        .mode = .one_off,
+        .prompt = "work",
+        .team = .{},
+    } });
+    defer coordinated.deinit(alloc);
+    try std.testing.expectEqual(
+        TeamPolicy{
+            .max_parallel = default_team_max_parallel,
+            .max_depth = default_team_max_depth,
+            .max_tasks = default_team_max_tasks,
+        },
+        coordinated.create.team.?,
+    );
+    try std.testing.expectError(
+        error.InvalidTeamPolicy,
+        validateCommand(alloc, .{ .create = .{
+            .name = "invalid-bounds",
+            .mode = .persistent,
+            .team = .{ .max_parallel = 4, .max_tasks = 3 },
+        } }),
+    );
+
+    var board = try validateCommand(alloc, .{ .board = .{
+        .root_id = "coordinator-id",
+        .limit = 24,
+    } });
+    defer board.deinit(alloc);
+    try std.testing.expectEqual(@as(usize, 24), board.board.limit);
+    try std.testing.expect(board.board.include_terminal);
+    try std.testing.expectEqualStrings("coordinator-id", board.board.root_id.?);
 
     var inspect = try validateCommand(alloc, .{ .inspect = .{
         .id = "child-id",
@@ -1798,6 +1926,59 @@ test "implicit yolo create retains the legacy auto replay identity only as fallb
         .target_id = "",
         .effective_parent_id = "parent",
     }) == null);
+}
+
+test "uncoordinated create retains its pre-team request identity" {
+    const alloc = std.testing.allocator;
+    var command = try validateCommand(alloc, .{ .create = .{
+        .name = "existing-child",
+        .mode = .persistent,
+        .prompt = "continue existing work",
+        .permission_mode = .yolo,
+    } });
+    defer command.deinit(alloc);
+
+    const input = OperationRequestFingerprintInput{
+        .command = command,
+        .actor_id = "parent",
+        .target_id = "",
+        .source_id = "parent",
+        .effective_parent_id = "parent",
+    };
+    const current = operationRequestFingerprint(input);
+
+    // Preserve the exact request identity emitted before coordinated team
+    // bounds existed. A create without `team` must not gain a new marker.
+    var previous_hash = std.crypto.hash.sha2.Sha256.init(.{});
+    previous_hash.update("fx.subagent.operation-request.v1\x00");
+    hashString(&previous_hash, input.actor_id);
+    hashString(&previous_hash, input.target_id);
+    hashOptionalString(&previous_hash, input.source_id);
+    hashOptionalString(&previous_hash, input.effective_parent_id);
+    previous_hash.update("create\x00");
+    hashConfiguration(&previous_hash, command.create.configuration);
+    hashString(&previous_hash, @tagName(command.create.mode));
+    hashOptionalString(&previous_hash, command.create.prompt);
+    var previous: [32]u8 = undefined;
+    previous_hash.final(&previous);
+    try std.testing.expectEqualSlices(u8, &previous, &current);
+
+    var coordinated = try validateCommand(alloc, .{ .create = .{
+        .name = "existing-child",
+        .mode = .persistent,
+        .prompt = "continue existing work",
+        .permission_mode = .yolo,
+        .team = .{},
+    } });
+    defer coordinated.deinit(alloc);
+    const coordinated_fingerprint = operationRequestFingerprint(.{
+        .command = coordinated,
+        .actor_id = input.actor_id,
+        .target_id = input.target_id,
+        .source_id = input.source_id,
+        .effective_parent_id = input.effective_parent_id,
+    });
+    try std.testing.expect(!std.mem.eql(u8, &current, &coordinated_fingerprint));
 }
 
 test "notification validation rejects duplicates and inconsistent duration" {
